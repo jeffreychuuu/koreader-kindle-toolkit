@@ -1736,6 +1736,22 @@ end
 -- ── 清除 ────────────────────────────────────────────────
 
 -- 列出本書現存的語言快取（EPUB 看 book.tr-*，章節看 tr-*.jsonl）
+-- 這本書是否還有原文備份
+function Qimao:hasOrigBackup()
+    local epub = self:currentEpub()
+    if epub then
+        return lfs.attributes(self:epubPaths(epub).orig, "mode") == "file"
+    end
+    local dir = self:currentDir()
+    if not dir then return false end
+    local ok, iter, name = pcall(lfs.dir, dir)
+    if not ok then return false end
+    for entry in iter, name do
+        if entry:match("^%d+%.html%.orig$") then return true end
+    end
+    return false
+end
+
 function Qimao:listCaches()
     local found, seen = {}, {}
     local function add(lang)
@@ -1817,49 +1833,6 @@ function Qimao:clearLang(lang)
     })
 end
 
-function Qimao:clearAllTr()
-    local epub = self:currentEpub()
-    if epub then
-        local P = self:epubPaths(epub)
-        local n = 0
-        local ok, iter, name = pcall(lfs.dir, P.dir)
-        if ok then
-            for f in iter, name do
-                if f:match("^book%.tr%-") then
-                    os.remove(P.dir .. "/" .. f)
-                    n = n + 1
-                end
-            end
-        end
-        self:setAppliedLang("epub", epub, nil)
-        UIManager:show(InfoMessage:new{
-            text = n > 0 and T(_("已清除 %1 個翻譯快取檔。"), n) or _("沒有翻譯快取可清除。"),
-            timeout = 3,
-        })
-        return
-    end
-    local dir = self:currentDir()
-    if not dir then
-        UIManager:show(InfoMessage:new{ text = _("找不到章節快取。"), timeout = 3 })
-        return
-    end
-    local n = 0
-    local ok, iter, name = pcall(lfs.dir, dir)
-    if ok then
-        for f in iter, name do
-            if f:match("^tr%-.+%.jsonl$") then
-                os.remove(dir .. "/" .. f)
-                n = n + 1
-            end
-        end
-    end
-    local restored = self:restoreDir(dir)
-    if restored > 0 then self:reloadCurrent() end
-    UIManager:show(InfoMessage:new{
-        text = T(_("已清除 %1 個翻譯快取並還原 %2 章。"), n, restored),
-        timeout = 3,
-    })
-end
 
 function Qimao:clearOrig()
     local epub = self:currentEpub()
@@ -2105,20 +2078,24 @@ function Qimao:addToMainMenu(menu_items)
                 {
                     text = _("清除"),
                     sub_item_table_func = function()
-                        local items = {
-                            {
+                        local items = {}
+                        if self:hasOrigBackup() then
+                            items[#items + 1] = {
                                 text = _("清除：原文備份"),
                                 callback = function() self:clearOrig() end,
-                            },
-                            {
-                                text = _("清除：全部翻譯快取"),
-                                callback = function() self:clearAllTr() end,
-                            },
-                        }
+                            }
+                        end
                         for _i, lang in ipairs(self:listCaches()) do
                             items[#items + 1] = {
                                 text = T(_("清除：%1 快取"), LANG_NAME[lang] or lang),
                                 callback = function() self:clearLang(lang) end,
+                            }
+                        end
+                        if #items == 0 then
+                            items[1] = {
+                                text = _("沒有可清除的項目"),
+                                enabled_func = function() return false end,
+                                callback = function() end,
                             }
                         end
                         return items

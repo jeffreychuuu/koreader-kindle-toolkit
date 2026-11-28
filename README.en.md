@@ -127,8 +127,7 @@ bidir = 1           # keep one cached copy per language, instant switching
 │   │   ├ keep: .orig backups
 │   │   └ keep: per-language caches
 │   └ clear ▸
-│       ├ clear: original backups
-│       ├ clear: all translation caches
+│       ├ clear: original backups   ← only when a backup still exists
 │       └ clear: <language> cache   ← only languages that actually exist
 └ help
 ```
