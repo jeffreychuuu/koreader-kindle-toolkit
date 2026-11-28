@@ -2056,11 +2056,11 @@ function Qimao:addToMainMenu(menu_items)
                         setToggle("clean", _("翻譯時會一併重新排版。"), _("翻譯時保留原書樣式。"))
                     end,
                 },
-                {
-                    text = _("重新排版本書（立即）"),
-                    callback = function() self:cleanBookNow() end,
-                },
             },
+        },
+        {
+            text = _("重新排版本書（立即）"),
+            callback = function() self:cleanBookNow() end,
         },
         {
             _chinese_only = true,
