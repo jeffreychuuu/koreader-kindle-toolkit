@@ -121,6 +121,11 @@ writeFile("3.html", "<p>第三章</p>")
 eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 1 }), true, "new chapter needs work")
 eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 2 }), true, "changed stamp needs work")
 
+-- 月讀改寫同一章（檔名不變、mtime 變新）也要重做
+os.execute("sleep 1")
+writeFile("2.html", "<p>第二章 更新後的內容</p>")
+eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 1 }), true, "rewritten chapter needs work")
+
 Filename = nil
 local f2 = io.open(cdir .. "/1.html.orig", "w"); f2:write("<p>orig</p>"); f2:close()
 eq(Chapter.restore(cdir), 1, "restore counts chapters")

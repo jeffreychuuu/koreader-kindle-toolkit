@@ -69,12 +69,20 @@ end
 -- 是否仍有工作：設定變了，或有新章節
 function Chapter.needsWork(ctx, dir, cfg)
     local stamp = ctx:stampOf(cfg)
-    local cur_stamp, cur_max = Fs.readMarker(dir .. "/" .. MODEFILE)
+    local marker = dir .. "/" .. MODEFILE
+    local cur_stamp, cur_max = Fs.readMarker(marker)
     if cur_stamp ~= stamp then return true end
+
+    local marker_mtime = Fs.attributes(marker, "modification") or 0
     local maxidx = 0
     for _i, entry in ipairs(Fs.listDir(dir)) do
         local i = tonumber(entry:match("^(%d+)%.html$"))
-        if i and i > maxidx then maxidx = i end
+        if i then
+            if i > maxidx then maxidx = i end
+            -- 月讀下載／更新章節時會改寫同一個檔案，mtime 會比標記新
+            local attr = Fs.attributes(dir .. "/" .. entry, "modification")
+            if attr and attr > marker_mtime then return true end
+        end
     end
     return maxidx > (cur_max or 0)
 end

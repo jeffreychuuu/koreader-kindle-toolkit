@@ -459,13 +459,18 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
     local stamp = self:stampOf(cfg)
     local marker = dir .. "/" .. MODEFILE
     local cur_stamp, cur_max = readMarker(marker)
+    local marker_mtime = lfs.attributes(marker, "modification") or 0
     local full = (cur_stamp ~= stamp)
     local done_n, max_idx = 0, math.max(cur_max or 0, 0)
     for i = 1, #files do
         local idx = tonumber(files[i]:match("%d+")) or 0
-        local skip = false
-        if not full and cur_stamp == stamp and idx <= max_idx then skip = true end
         local path = dir .. "/" .. files[i]
+        local skip = false
+        if not full and cur_stamp == stamp and idx <= max_idx then
+            -- 檔案比標記新 → 月讀更新過內容，要重做
+            local file_mtime = lfs.attributes(path, "modification") or 0
+            if file_mtime <= marker_mtime then skip = true end
+        end
         if skip then
             -- 已處理過，且設定未變
             max_idx = math.max(max_idx, idx)
