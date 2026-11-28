@@ -1449,6 +1449,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         UIManager:show(Notification:new{ text = text, timeout = 2 })
     end
 
+    logger.info("s2t: runMoonJob", kind, "quiet=" .. tostring(quiet), "online=" .. tostring(online))
     local spec = {
         key = "s2t\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
         kind = "convert",
@@ -1527,7 +1528,25 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
     end
 
     BUSY[busy_key] = true
-    local okStart, errStart = pcall(Dialog.start, spec)
+    local okE, Tasks = pcall(require, "workers.tasks")
+    local okStart, errStart, task, why
+    if okE and type(Tasks) == "table" and Tasks.enqueue then
+        task, why = Tasks.enqueue(spec)
+        logger.info("s2t: enqueue", tostring(task and "ok" or tostring(why)))
+        if task then
+            okStart, errStart = pcall(Dialog.follow, task)
+        else
+            okStart = false
+            errStart = why
+            BUSY[busy_key] = nil
+            UIManager:show(Notification:new{
+                text = T(_("無法開始翻譯：%1"), tostring(why)),
+                timeout = 5,
+            })
+        end
+    else
+        okStart, errStart = pcall(Dialog.start, spec)
+    end
     if not okStart then
         logger.warn("s2t: task dialog start failed:", tostring(errStart))
         UIManager:show(InfoMessage:new{
@@ -1920,10 +1939,32 @@ function Qimao:addToMainMenu(menu_items)
             end,
         },
         {
+            text = _("測試進度視窗"),
+            callback = function()
+                local okP, PD = pcall(require, "ui.themes.widgets.progress_dialog")
+                if not okP or type(PD) ~= "table" then
+                    UIManager:show(InfoMessage:new{
+                        text = _("找不到 progress_dialog 模組。"), timeout = 4,
+                    })
+                    return
+                end
+                local dialog
+                dialog = PD:new{
+                    title = _("測試進度視窗"),
+                    text = _("見到呢個視窗即代表進度視窗本身正常。"),
+                    on_cancel = function() end,
+                    on_background = function() end,
+                }
+                dialog:show()
+                pcall(function() dialog:set(_("測試中"), 40) end)
+                UIManager:scheduleIn(5, function() pcall(function() dialog:close() end) end)
+            end,
+        },
+        {
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 時會先詢問，選擇「背景翻譯」後可繼續閱讀，並於背景工作查看進度。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 翻譯時會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,
                 })
             end,
