@@ -18,7 +18,7 @@ import sys
 
 DEFAULT_FILES = ["plugins/translate.koplugin/main.lua"]
 
-DECL = re.compile(r"^\s*local\s+(?:function\s+)?([A-Za-z_]\w*)")
+DECL = re.compile(r"^local\s+(?:function\s+)?([A-Za-z_]\w*)")
 
 
 def check(path: str) -> list[str]:
@@ -31,6 +31,8 @@ def check(path: str) -> list[str]:
         if match:
             declared.setdefault(match.group(1), lineno)
 
+    # 只檢查檔案層級的 local：函式內的 local 屬於各自作用域，
+    # 同名變數在不同函式使用屬正常，放寬會產生大量誤報。
     problems = []
     for name, decl_line in declared.items():
         usage = re.compile(r"(?<![\w.:])" + re.escape(name) + r"(?![\w])")
