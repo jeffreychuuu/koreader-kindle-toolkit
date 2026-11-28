@@ -703,18 +703,26 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     end
     logger.info("s2t: convert epub start", tostring(mode), tostring(stamp), "bidir=" .. tostring(bidir),
         "target=" .. tostring(target), "online=" .. tostring(online))
-    if cache then
-        if lfs.attributes(cache, "mode") == "file" then
-            local okn, val = pcall(function()
-                local f = io.open(cache_stamp, "r")
-                if not f then return nil end
-                local v = f:read("*a"); f:close()
-                return tonumber(v)
-            end)
-            logger.info("s2t: cache check", tostring(mode), tostring(stamp), tostring(val))
-            if okn and val == stamp and copyFile(cache, path) then
-                logger.info("s2t: cache hit", tostring(mode))
+    -- 同一個目標語言可能有多份成品：離線的 book.s2t/t2s 與 Edge 的 book.tr-<lang>。
+    -- 兩者都合用，先找任何一份 stamp 相符的直接複製，免卻重做。
+    local candidates = {}
+    if cache then candidates[#candidates + 1] = { cache, cache_stamp } end
+    if target ~= "" then
+        local tr_file, tr_stamp = self:trPaths(P.dir, target)
+        candidates[#candidates + 1] = { tr_file, tr_stamp }
+        -- 舊式命名也不放過
+        if mode == 1 then candidates[#candidates + 1] = { P.s2t, P.s2t_stamp } end
+        if mode == 2 then candidates[#candidates + 1] = { P.t2s, P.t2s_stamp } end
+    end
+    for _i, pair in ipairs(candidates) do
+        local file, stamp_file = pair[1], pair[2]
+        if file and lfs.attributes(file, "mode") == "file" then
+            local val = readNum(stamp_file)
+            logger.info("s2t: cache check", tostring(mode), tostring(stamp), tostring(val), file)
+            if val == stamp and copyFile(file, path) then
+                logger.info("s2t: cache hit", file)
                 writeNum(P.ctmode, stamp)
+                self:setAppliedLang("epub", path, target)
                 return 0, ""
             end
         end
