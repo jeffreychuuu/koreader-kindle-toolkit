@@ -309,21 +309,37 @@ local function requestBatch(batch, target, source, attempt, cb)
 end
 
 -- Translates `texts` (array) and reports `map` (text -> translation).
+local function translateBatchAsync(batch, target, source, map, failed, done)
+    requestBatch(batch, target, source, 1, function(list, err)
+        if list then
+            for i, text in ipairs(batch) do map[text] = list[i] end
+            return done()
+        end
+        if #batch > 1 then
+            local mid = math.floor(#batch / 2)
+            local first, second = {}, {}
+            for i = 1, mid do first[#first + 1] = batch[i] end
+            for i = mid + 1, #batch do second[#second + 1] = batch[i] end
+            translateBatchAsync(first, target, source, map, failed, function()
+                translateBatchAsync(second, target, source, map, failed, done)
+            end)
+            return
+        end
+        failed[#failed + 1] = { text = batch[1], err = err }
+        return done()
+    end)
+end
+
+-- Translates `texts` and reports map (text -> translation), nil error, failed list.
 function M.translateList(texts, target, source, cb)
     local queue = M.batches(texts)
-    local map = {}
+    local map, failed = {}, {}
     local index = 0
     local function step()
         index = index + 1
         local batch = queue[index]
-        if not batch then return cb(map) end
-        requestBatch(batch, target, source, 1, function(list, err)
-            if not list then return cb(nil, err) end
-            for i, text in ipairs(batch) do
-                map[text] = list[i]
-            end
-            return step()
-        end)
+        if not batch then return cb(map, nil, failed) end
+        translateBatchAsync(batch, target, source, map, failed, step)
     end
     step()
 end
@@ -355,22 +371,41 @@ M._postSync = defaultPostSync
 
 function M.setPostSync(fn) M._postSync = fn or defaultPostSync end
 
-function M.translateListSync(texts, target, source)
-    local map = {}
-    for _i, batch in ipairs(M.batches(texts)) do
-        local list, err
-        for _attempt = 1, M.RETRIES do
-            local content, perr = M._postSync(buildUrl(target, source), encodeBatch(batch))
-            if content then
-                list = M.parseList(M._json(content))
-                if list and #list == #batch then break end
-            end
-            err = perr or "invalid translation response"
-            list = nil
+local function translateBatchInto(batch, target, source, map, failed)
+    local list, err
+    for _attempt = 1, M.RETRIES do
+        local content, perr = M._postSync(buildUrl(target, source), encodeBatch(batch))
+        if content then
+            list = M.parseList(M._json(content))
+            if list and #list == #batch then break end
         end
-        if not list then return nil, err end
-        for i, text in ipairs(batch) do map[text] = list[i] end
+        err = perr or "invalid translation response"
+        list = nil
     end
+    if list then
+        for i, text in ipairs(batch) do map[text] = list[i] end
+        return
+    end
+    -- 整批失敗就對半再試；只剩單一段才放棄（唔好連累整本書）
+    if #batch > 1 then
+        local mid = math.floor(#batch / 2)
+        local first, second = {}, {}
+        for i = 1, mid do first[#first + 1] = batch[i] end
+        for i = mid + 1, #batch do second[#second + 1] = batch[i] end
+        translateBatchInto(first, target, source, map, failed)
+        translateBatchInto(second, target, source, map, failed)
+        return
+    end
+    failed[#failed + 1] = { text = batch[1], err = err }
+end
+
+-- 回傳 map, err, failed：失敗的段落只會缺席，唔會令整個呼叫失敗
+function M.translateListSync(texts, target, source)
+    local map, failed = {}, {}
+    for _i, batch in ipairs(M.batches(texts)) do
+        translateBatchInto(batch, target, source, map, failed)
+    end
+    if #failed > 0 then return map, nil, failed end
     return map
 end
 

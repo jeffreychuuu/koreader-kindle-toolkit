@@ -599,14 +599,22 @@ function Qimao:translateHtmlSync(html, target, cache_file)
             missing[#missing + 1] = text
         end
     end
+    local failed = 0
     if #missing > 0 then
-        local map, err = Trans.translateListSync(missing, target)
-        if not map then return nil, 0, err end
-        Trans.cacheAppend(cache_file, map, missing)
-        for k, v in pairs(map) do lookup[k] = v end
+        local map, err, failures = Trans.translateListSync(missing, target)
+        if map then
+            Trans.cacheAppend(cache_file, map, missing)
+            for k, v in pairs(map) do lookup[k] = v end
+        end
+        failed = (failures and #failures) or 0
+        if failed > 0 then
+            logger.warn("s2t: segments not translated", tostring(failed), tostring(err))
+        end
     end
     local out, n = Trans.rewrite(html, lookup)
-    return out, n
+    -- 完全譯唔到（例如離線）才算失敗；部分失敗就照寫，保留原文
+    if next(lookup) == nil then return nil, 0, "translate failed" end
+    return out, n, failed
 end
 
 -- 中文書 + 中文目標 = 離線；其餘 = Edge
@@ -1137,6 +1145,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     local halfwidth = tonumber(cfg.halfwidth) or 0
     local mtime = os.time()
     local count = 0
+    local failed_total = 0
     while true do
         local entry = rd:next()
         if not entry then break end
@@ -1150,11 +1159,14 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                     if online then
                         -- 只譯正文；.ncx / .xml（目錄與 metadata）保持原文
                         if low:match("%.x?html$") then
-                            local out, _n, err = self:translateHtmlSync(
+                            local out, _n, failed = self:translateHtmlSync(
                                 data, target, self:trCacheFile(P.dir, target))
                             if not out then
                                 rd:close(); wr:close(); os.remove(tmp)
-                                return nil, err or "translate failed"
+                                return nil, "translate failed"
+                            end
+                            if failed and failed > 0 then
+                                failed_total = (failed_total or 0) + failed
                             end
                             data = out
                         end
@@ -1186,6 +1198,13 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         os.rename(tmp, path)
     end
     writeNum(P.ctmode, stamp)
+    if failed_total > 0 then
+        logger.warn("s2t: book translated with gaps", tostring(failed_total))
+        UIManager:show(Notification:new{
+            text = T(_("有 %1 段未能翻譯，可稍後清除快取重試。"), tostring(failed_total)),
+            timeout = 5,
+        })
+    end
     if tonumber(cfg.keep_orig) == 0 then os.remove(orig) end
     return count, ""
 end

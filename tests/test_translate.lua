@@ -145,14 +145,36 @@ Trans.translateList({ "solo" }, "ja", "en", function(map, err) got2 = map or { e
 eq(got2 and got2["solo"], "OK", "translateList retries then succeeds")
 eq(attempt, 3, "translateList retried 3 times")
 
--- give up ----------------------------------------------------------------
+-- give up: failed segments are reported, not fatal ------------------------
 Trans.setPost(function(_url, _body, cb) cb(nil, "boom") end)
-local got3, err3
-Trans.translateList({ "solo" }, "ja", "en", function(map, err) got3, err3 = map, err end)
-eq(got3, nil, "translateList fails after retries")
-eq(err3, "boom", "translateList surfaces error")
+local got3, err3, failed3
+Trans.translateList({ "solo" }, "ja", "en", function(map, err, failed)
+    got3, err3, failed3 = map, err, failed
+end)
+ok(type(got3) == "table", "translateList returns a map when everything fails")
+eq(next(got3), nil, "translateList map is empty")
+eq(err3, nil, "translateList has no fatal error")
+eq(#failed3, 1, "translateList reports failed segments")
+eq(failed3[1].err, "boom", "translateList keeps the reason")
 
 Trans.setPost(nil) -- restore default
+
+-- bisect: a bad batch is retried in halves ----------------------------------
+local attempts = 0
+Trans.setPost(function(_url, body, cb)
+    attempts = attempts + 1
+    -- 第一次整批失敗，之後逐個成功
+    if attempts == 1 then return cb('{bad=true}') end
+    local items = {}
+    for text in body:gmatch('"(.-)"') do
+        items[#items + 1] = '{translations={{text="B-' .. text .. '"}}}'
+    end
+    cb('{' .. table.concat(items, ",") .. "}")
+end)
+local half
+Trans.translateList({ "x", "y" }, "ja", "en", function(map) half = map end)
+eq(half and half["x"], "B-x", "bisect recovers first half")
+eq(half and half["y"], "B-y", "bisect recovers second half")
 
 -- sync variant -----------------------------------------------------------
 Trans.setPostSync(function(url, body)
@@ -167,9 +189,12 @@ eq(smap and smap["a"], "S-a", "sync maps first")
 eq(smap and smap["b"], "S-b", "sync maps second")
 
 Trans.setPostSync(function() return nil, "down" end)
-local smap2, serr = Trans.translateListSync({ "a" }, "zh-Hant", "en")
-eq(smap2, nil, "sync fails")
-eq(serr, "down", "sync surfaces error")
+local smap2, serr2, sfailed = Trans.translateListSync({ "a" }, "zh-Hant", "en")
+ok(type(smap2) == "table", "sync returns a map when everything fails")
+eq(next(smap2), nil, "sync map is empty")
+eq(serr2, nil, "sync has no fatal error")
+eq(#sfailed, 1, "sync reports failed segments")
+eq(sfailed[1].err, "down", "sync keeps the reason")
 Trans.setPostSync(nil)
 Trans.setJson(nil)
 
