@@ -1989,9 +1989,31 @@ function Qimao:addToMainMenu(menu_items)
                 end
             end
             if inst.updateItems then inst:updateItems() end
-            -- 這版 KOReader 的子選單是獨立實例，換表無效：直接關閉選單，
-            -- 下次開啟時 build_items() 會重新組裝（標點設定即會消失／出現）
+            -- 這版 KOReader 的子選單是獨立實例，換表無效：關閉後即刻重開，
+            -- 並自動展開「翻譯」，令清單按新語言重新組裝
             if inst.closeMenu then inst:closeMenu() end
+            local plugin = self
+            UIManager:scheduleIn(0.35, function()
+                pcall(function()
+                    local reader_menu = plugin.ui and plugin.ui.menu
+                    if not reader_menu then return end
+                    reader_menu:onShowMenu()
+                    UIManager:scheduleIn(0.25, function()
+                        pcall(function()
+                            local container = reader_menu.menu_container
+                            local menu = container and container[1]
+                            if not menu or not menu.item_table then return end
+                            for _i, item in ipairs(menu.item_table) do
+                                if type(item.text) == "string" and item.text == _("翻譯") then
+                                    menu:onMenuSelect(item)
+                                    dbg("reopened menu at 翻譯")
+                                    break
+                                end
+                            end
+                        end)
+                    end)
+                end)
+            end)
         end)
         dbg("refresh_after_lang ok=%s err=%s", tostring(ok), tostring(err))
     end
