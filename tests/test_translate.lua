@@ -105,6 +105,14 @@ eq(Trans.decode("a &amp; b &lt;c&gt;"), "a & b <c>", "decode named entities")
 eq(Trans.decode("&#128512;"), "\240\159\152\128", "decode emoji codepoint")
 eq(Trans.decode("&#999999999;"), "&#999999999;", "keep out-of-range entity")
 
+eq(Trans.sameLanguage("en", "en-US"), true, "sameLanguage en/en-US")
+eq(Trans.sameLanguage("en", "en"), true, "sameLanguage en/en")
+eq(Trans.sameLanguage("zh-Hant", "zh-TW"), true, "sameLanguage zh-Hant/zh-TW")
+eq(Trans.sameLanguage("zh-Hant", "zh-CN"), false, "sameLanguage zh-Hant/zh-CN")
+eq(Trans.sameLanguage("ja", "en"), false, "sameLanguage ja/en")
+eq(Trans.sameLanguage("", "en"), false, "sameLanguage empty target")
+eq(Trans.sameLanguage("en", nil), false, "sameLanguage nil source")
+
 -- batching ---------------------------------------------------------------
 local many = {}
 for i = 1, 95 do many[i] = ("t%03d"):format(i) end

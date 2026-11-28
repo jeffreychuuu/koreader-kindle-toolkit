@@ -77,6 +77,18 @@ function M.targetScript(target)
     return nil
 end
 
+-- 書本語言同目標語言相同就無需工作（例如英文書選 English）
+function M.sameLanguage(target, source_lang)
+    if not target or target == "" or not source_lang or source_lang == "" then return false end
+    local a = (M.languageCode(target) or ""):lower()
+    local b = (M.languageCode(source_lang) or ""):lower()
+    if a == "" or b == "" then return false end
+    if a == b then return true end
+    local ta, tb = M.targetScript(target), M.scriptFromLang(source_lang)
+    if ta and tb then return ta == tb end
+    return false
+end
+
 -- 中文書配中文目標 = 離線；其餘 = Edge
 function M.shouldTranslate(target, source_is_chinese)
     if not target or target == "" then return false end

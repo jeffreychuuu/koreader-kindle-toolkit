@@ -481,6 +481,11 @@ function Qimao:autoPrepareEpub(file, cfg)
         logger.info("s2t: epub already converted, skip", file)
         return
     end
+    if self:alreadyTargetLang("epub", file, cfg) then
+        logger.info("s2t: already target language, skip", file)
+        writeNum(P.ctmode, stamp)
+        return
+    end
     local sample = self:epubSample(file)
     logger.info("s2t: epub sample", tostring(sample and #sample or 0))
     if sample and self:textMatchesTarget(sample, tonumber(cfg.s2t) or 0) then
@@ -1217,6 +1222,13 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
     local stamp = self:stampOf(cfg)
     local bidir = tonumber(cfg.bidir) == 1
+
+    -- 書本語言同目標相同：唔需要做任何事
+    if target ~= "" and Trans.sameLanguage(target, self:bookLanguage(path)) then
+        logger.info("s2t: convert skipped, already target language")
+        writeNum(P.ctmode, stamp)
+        return 0, ""
+    end
 
     -- 標籤已指明為目標字形，無需再改（標點／排版另計）
     local src_script = self:sourceScript(path)
@@ -2193,6 +2205,16 @@ function Qimao:currentChapterDir()
 end
 
 -- 本次是否會呼叫 Edge
+-- 書本語言是否已等於目標語言（EPUB 可靠 metadata 判斷）
+function Qimao:alreadyTargetLang(kind, path, cfg)
+    cfg = cfg or self:readCfg()
+    local target = self:targetLang(cfg)
+    if target == "" then return false end
+    if kind ~= "epub" then return false end
+    local src = self:bookLanguage(path)
+    return Trans.sameLanguage(target, src)
+end
+
 function Qimao:needsOnline(kind, path, cfg)
     cfg = cfg or self:readCfg()
     local target = self:targetLang(cfg)
@@ -2210,6 +2232,13 @@ end
 
 -- 手動轉換：需要 Edge 就先問
 function Qimao:startJob(kind, path, cfg)
+    if self:alreadyTargetLang(kind, path, cfg) then
+        UIManager:show(Notification:new{
+            text = _("本書語言已與目標語言相同，毋須翻譯。"),
+            timeout = 4,
+        })
+        return
+    end
     -- 需要 Edge 時一律開進度視窗，可按「後台運行」或「取消」
     self:withNetwork(function() self:runMoonJob(kind, path, cfg, false) end)
 end
