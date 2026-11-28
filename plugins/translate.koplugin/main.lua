@@ -1000,11 +1000,45 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         copyFile(orig, path)
     end
 
+    -- 繁／簡互轉時，若另一種中文的成品仍有效，直接沿用（零 API、用詞一致）
+    local derived_source
+    if target ~= "" and Trans.isScriptTarget(target) then
+        local sibling = (target == "zh-Hant") and "zh-Hans" or "zh-Hant"
+        local sibling_cfg = {}
+        for k, v in pairs(cfg) do sibling_cfg[k] = v end
+        sibling_cfg.lang = sibling
+        sibling_cfg.s2t = (sibling == "zh-Hant") and 1 or 2
+        local sibling_stamp = Cfg.stampOf(sibling_cfg)
+        local candidates
+        if sibling == "zh-Hant" then
+            candidates = { { P.s2t, P.s2t_stamp }, { self:trPaths(P.dir, sibling) } }
+        else
+            candidates = { { P.t2s, P.t2s_stamp }, { self:trPaths(P.dir, sibling) } }
+        end
+        for _i, pair in ipairs(candidates) do
+            local file, stamp_file = pair[1], pair[2]
+            if lfs.attributes(file, "mode") == "file" then
+                local f = io.open(stamp_file, "r")
+                local val
+                if f then val = tonumber(f:read("*a") or ""); f:close() end
+                if val == sibling_stamp then
+                    derived_source = file
+                    logger.info("s2t: deriving from", sibling, "cache", file)
+                    break
+                end
+            end
+        end
+    end
+
     -- 目標語言：以書本標明的語言優先，未標明時才抽樣
     local online = false
     if target ~= "" then
         -- 用現在的內文判斷（metadata 不會更新，轉過語言後會過期）
         online = self:isOnlineTarget(target, self:epubChineseContent(path), cfg)
+    end
+    if derived_source then
+        -- 已有另一種中文的成品 → 走離線簡繁
+        online = false
     end
     local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
     local stamp = self:stampOf(cfg)
@@ -1052,9 +1086,10 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         end
     end
 
+    local source_file = derived_source or orig
     local rd = A.Reader:new{}
-    if not rd:open(orig) then return nil, "" end
-    local total_text = self:epubTextCount(orig)
+    if not rd:open(source_file) then return nil, "" end
+    local total_text = self:epubTextCount(source_file)
     if progress then progress(0, total_text) end
     local tmp = path .. ".part"
     os.remove(tmp)
