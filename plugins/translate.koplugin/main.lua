@@ -44,6 +44,7 @@ local CURRENT              -- 目前 reader 使用的實例
 local WATCHER_STARTED = false
 local BUSY = {}            -- 已排入工作的檔案，避免重複入隊
 local STARTING = {}        -- 已排定延後啟動的檔案
+local SKIP_AUTO = {}       -- 改過語言、等重開書才自動轉換
 
 -- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
 local function pathKey(path)
@@ -131,6 +132,13 @@ function Qimao:setLang(lang)
     else cfg.s2t = 0 end
     self:writeCfg(cfg)
     for k in pairs(BUSY) do BUSY[k] = nil end
+    -- 改完語言唔好即刻重譯正在看的書，等重開書或用「立即轉換」
+    local ui = CURRENT and CURRENT.ui
+    local file = ui and ui.document and ui.document.file
+    if type(file) == "string" then
+        SKIP_AUTO[pathKey(file)] = true
+        dbg("skip auto until reopen: %s", tostring(file))
+    end
 end
 
 -- ── OpenCC 詞表 ─────────────────────────────────────────
@@ -512,6 +520,7 @@ end
 function Qimao:autoPrepare(file)
     local cfg = self:readCfg()
     dbg("autoPrepare file=%s auto=%s", tostring(file), tostring(cfg.auto))
+    if type(file) == "string" then SKIP_AUTO[pathKey(file)] = nil end
     if tonumber(cfg.auto) ~= 1 then return end
     if type(file) ~= "string" then return end
     if isEpubPath(file) and not file:find("/.moon/cache/", 1, true) then
@@ -2184,6 +2193,7 @@ function Qimao:startAutoWatch()
                 end
             end
 
+            if SKIP_AUTO[pathKey(f)] then return end
             local epub_path = f
             if not epub_path:lower():match("%.epub$") then
                 local okS, Session = pcall(require, "reader.session")
