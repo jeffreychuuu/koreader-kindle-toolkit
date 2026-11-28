@@ -1495,6 +1495,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
                 end,
                 on_failed = function(err)
                     logger.warn("s2t: job failed:", tostring(err))
+                    dbg("job failed: %s", tostring(err))
                     finish({ ok = false, err = err })
                 end,
             })
@@ -1547,6 +1548,15 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         dbg("enqueue result=%s", tostring(task and "ok" or tostring(why)))
         if task then
             okStart, errStart = pcall(Dialog.follow, task)
+            -- 任務可能在對話框顯示前就結束（例如立即失敗），補一個結果提示
+            if task.done then
+                dbg("task finished before dialog: ok=%s err=%s", tostring(task.ok), tostring(task.err))
+                UIManager:show(Notification:new{
+                    text = task.ok and _("翻譯已完成。")
+                        or T(_("翻譯失敗：%1"), tostring(task.err or "?")),
+                    timeout = 6,
+                })
+            end
         else
             okStart = false
             errStart = why
