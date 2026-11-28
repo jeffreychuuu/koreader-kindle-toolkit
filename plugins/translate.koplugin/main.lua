@@ -1372,26 +1372,10 @@ function Qimao:fileMatchesScript(path, mode, mtime)
 end
 
 function Qimao:dirNeedsWork(dir, cfg)
-    if Chapter.needsWork(self, dir, cfg) then return true end
-    -- 舊標記可能漏掉某些章節（例如先下載、後被標記跳過），逐章用內容確認
-    local target = self:targetLang(cfg)
-    local mode = (target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0
-    if mode == 0 then
-        logger.info("translate: no new chapters, skip", dir)
-        return false
-    end
-    for _i, name in ipairs(Fs.listDir(dir)) do
-        if name:match("^%d+%.html$") then
-            local path = dir .. "/" .. name
-            local mtime = Fs.attributes(path, "modification") or 0
-            if not self:fileMatchesScript(path, mode, mtime) then
-                logger.info("translate: chapter not yet converted", name)
-                return true
-            end
-        end
-    end
-    logger.info("translate: no new chapters, skip", dir)
-    return false
+    -- 只看標記與新章節；內容層面的「漏譯」由標記版本升級一次性修正
+    local work = Chapter.needsWork(self, dir, cfg)
+    if not work then logger.info("translate: no new chapters, skip", dir) end
+    return work
 end
 
 function Qimao:autoConvertDir(dir, cfg)

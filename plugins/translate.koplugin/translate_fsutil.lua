@@ -15,20 +15,24 @@ end
 
 local Fs = {}
 
--- "<stamp>:<maxIdx>"
+-- "v2:<stamp>:<maxIdx>" —— v1（沒有前綴）會被視為無效，觸發一次完整重做，
+-- 這樣舊版標記漏掉的章節可以補回，之後又回復只看 mtime 的穩定狀態。
+local MARKER_VERSION = "v2"
+
 function Fs.readMarker(path)
     local f = io.open(path, "r")
-    if not f then return nil, nil end
+    if not f then return nil, 0 end
     local text = f:read("*a") or ""
     f:close()
-    local stamp, maxidx = text:match("^(%-?%d+):(%d+)")
-    return tonumber(stamp), tonumber(maxidx)
+    local stamp, maxidx = text:match("^" .. MARKER_VERSION .. ":(%-?%d+):(%d+)")
+    if not stamp then return nil, 0 end
+    return tonumber(stamp), tonumber(maxidx) or 0
 end
 
 function Fs.writeMarker(path, stamp, maxidx)
     local f = io.open(path, "w")
     if not f then return false end
-    f:write(tostring(stamp or 0), ":", tostring(maxidx or 0))
+    f:write(MARKER_VERSION, ":", tostring(stamp or 0), ":", tostring(maxidx or 0))
     f:close()
     return true
 end

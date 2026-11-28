@@ -126,6 +126,10 @@ os.execute("sleep 1")
 writeFile("2.html", "<p>第二章 更新後的內容</p>")
 eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 1 }), true, "rewritten chapter needs work")
 
+-- 舊格式標記（沒有 v2 前綴）要觸發一次完整重做
+local fm = io.open(cdir .. "/.applied_mode", "w"); fm:write("111:2"); fm:close()
+eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 111 }), true, "v1 marker forces refresh")
+
 Filename = nil
 local f2 = io.open(cdir .. "/1.html.orig", "w"); f2:write("<p>orig</p>"); f2:close()
 eq(Chapter.restore(cdir), 1, "restore counts chapters")
