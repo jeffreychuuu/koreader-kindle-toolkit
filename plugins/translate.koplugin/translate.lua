@@ -90,6 +90,23 @@ local ENTITIES = {
     amp = "&", lt = "<", gt = ">", quot = '"', apos = "'", nbsp = " ",
 }
 
+-- KOReader 的 LuaJIT 沒有全域 utf8 函式庫，自己編碼碼點
+local function utf8_char(code)
+    if code < 0x80 then
+        return string.char(code)
+    elseif code < 0x800 then
+        return string.char(0xC0 + math.floor(code / 0x40), 0x80 + code % 0x40)
+    elseif code < 0x10000 then
+        return string.char(0xE0 + math.floor(code / 0x1000),
+            0x80 + math.floor(code / 0x40) % 0x40, 0x80 + code % 0x40)
+    elseif code < 0x110000 then
+        return string.char(0xF0 + math.floor(code / 0x40000),
+            0x80 + math.floor(code / 0x1000) % 0x40,
+            0x80 + math.floor(code / 0x40) % 0x40, 0x80 + code % 0x40)
+    end
+    return nil
+end
+
 function M.decode(s)
     return (s:gsub("&(#?[%w]+);", function(ent)
         if ent:sub(1, 1) == "#" then
@@ -101,8 +118,8 @@ function M.decode(s)
                 code = tonumber(num)
             end
             if not code or code < 1 or code > 0x10FFFF then return "&" .. ent .. ";" end
-            local ok, ch = pcall(utf8.char, code)
-            return ok and ch or "&" .. ent .. ";"
+            local ch = utf8_char(code)
+            return ch or ("&" .. ent .. ";")
         end
         return ENTITIES[ent] or ("&" .. ent .. ";")
     end))

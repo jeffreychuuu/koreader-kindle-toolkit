@@ -98,6 +98,13 @@ ok(out:find("Hello world.", 1, true) == nil, "rewrite removed original")
 local esc = Trans.rewrite("<p>a &amp; b</p>", { ["a & b"] = 'x < y "z"' })
 ok(esc:find("x &lt; y &quot;z&quot;", 1, true) ~= nil, "rewrite escapes translation")
 
+-- entities: numeric references must decode without the utf8 library --------
+eq(Trans.decode("caf&#233;"), "café", "decode decimal entity")
+eq(Trans.decode("&#x4F60;&#x597D;"), "你好", "decode hex entity")
+eq(Trans.decode("a &amp; b &lt;c&gt;"), "a & b <c>", "decode named entities")
+eq(Trans.decode("&#128512;"), "\240\159\152\128", "decode emoji codepoint")
+eq(Trans.decode("&#999999999;"), "&#999999999;", "keep out-of-range entity")
+
 -- batching ---------------------------------------------------------------
 local many = {}
 for i = 1, 95 do many[i] = ("t%03d"):format(i) end
