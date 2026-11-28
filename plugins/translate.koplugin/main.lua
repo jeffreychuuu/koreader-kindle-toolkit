@@ -143,6 +143,42 @@ function Qimao:withNetwork(fn)
     return Jobs.withNetwork(fn)
 end
 
+-- 開書／換章時的自動翻譯入口（hook 與 watcher 都會呼叫）
+function Qimao:autoPrepare(file)
+    local cfg = self:readCfg()
+    dbg("autoPrepare file=%s auto=%s", tostring(file), tostring(cfg.auto))
+    if type(file) == "string" then SKIP_AUTO[pathKey(file)] = nil end
+    if tonumber(cfg.auto) ~= 1 then return end
+    if type(file) ~= "string" then return end
+
+    if isEpubPath(file) and not file:find("/.moon/cache/", 1, true) then
+        local ok, err = pcall(self.autoPrepareEpub, self, file, cfg)
+        if not ok then
+            dbg("autoPrepareEpub failed: %s", tostring(err))
+        end
+        return
+    end
+
+    -- 章節書：<dir>/<idx>.html
+    if not file:find("/.moon/cache/", 1, true) then return end
+    local name = file:match("([^/]+)$") or ""
+    if not name:match("^%d+%.html$") then return end
+    local dir = file:match("^(.*)/[^/]+$")
+    if not dir then return end
+    if self:targetLang(cfg) == "" then return end
+
+    local key = pathKey(dir)
+    if Jobs.isStarting(key) then return end
+    Jobs.markStarting(key)
+    UIManager:scheduleIn(2, function()
+        Jobs.clearStarting(key)
+        local plugin = CURRENT
+        if not plugin then return end
+        dbg("deferred startJob (chapter) %s", key)
+        plugin:startJob("dir", key, cfg)
+    end)
+end
+
 function Qimao:autoPrepareEpub(file, cfg)
     local stamp = self:stampOf(cfg)
     local P = self:epubPaths(file)
@@ -1313,8 +1349,12 @@ end
 function Qimao:autoConvertDir(dir, cfg)
     if type(dir) ~= "string" then return 0 end
     local target = self:targetLang(cfg)
+    dbg("autoConvertDir target=%s dir=%s", tostring(target), tostring(dir))
     if target == "" then return 0 end
-    if not self:dirNeedsWork(dir, cfg) then return 0 end
+    if not self:dirNeedsWork(dir, cfg) then
+        dbg("autoConvertDir: no work")
+        return 0
+    end
     local online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""), cfg)
     if not online then
         local mode = (target == "zh-Hant") and 1 or 2
@@ -1336,6 +1376,7 @@ function Qimao:autoConvertDir(dir, cfg)
     end
     -- 不論離線或 Edge，一律經背景工作執行，並顯示進度視窗
     local key = pathKey(dir)
+    dbg("autoConvertDir: scheduling start for %s", key)
     if Jobs.isStarting(key) then return 0 end
     Jobs.markStarting(key)
     UIManager:scheduleIn(2, function()
@@ -1351,7 +1392,7 @@ function Qimao:startAutoWatch()
     if WATCHER_STARTED then return end
     WATCHER_STARTED = true
     local function tick()
-        pcall(function()
+        local ok, err = pcall(function()
             local plugin = CURRENT
             if not plugin or not plugin.ui then return end
             local cfg = plugin:readCfg()
@@ -1397,6 +1438,7 @@ function Qimao:startAutoWatch()
                 plugin:autoPrepare(f)
             end
         end)
+        if not ok then dbg("watcher error: %s", tostring(err)) end
         UIManager:scheduleIn(3, tick)
     end
     UIManager:scheduleIn(3, tick)
