@@ -2,6 +2,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local UIManager = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
 local ConfirmBox = require("ui/widget/confirmbox")
+local Notification = require("ui/widget/notification")
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
 local _ = require("gettext")
@@ -480,6 +481,17 @@ function Qimao:autoPrepareEpub(file, cfg)
     self:runSilentEpub(file, cfg)
 end
 
+-- ── 本地 EPUB ────────────────────────────────────────────
+local function getArchiver()
+    local ok, mod = pcall(require, "ffi/archiver")
+    if ok and mod then return mod end
+    return nil
+end
+
+local function isEpubPath(p)
+    return type(p) == "string" and p:lower():match("%.epub$") ~= nil
+end
+
 function Qimao:autoPrepare(file)
     local cfg = self:readCfg()
     logger.info("s2t: autoPrepare", tostring(file), "auto=" .. tostring(cfg.auto))
@@ -523,17 +535,6 @@ function Qimao:installHooks()
         end
     end
     return true
-end
-
--- ── 本地 EPUB ────────────────────────────────────────────
-local function getArchiver()
-    local ok, mod = pcall(require, "ffi/archiver")
-    if ok and mod then return mod end
-    return nil
-end
-
-local function isEpubPath(p)
-    return type(p) == "string" and p:lower():match("%.epub$") ~= nil
 end
 
 function Qimao:stampOf(cfg)
@@ -1183,7 +1184,6 @@ local function updateDialog(msg, text)
     end
 end
 
-local Notification = require("ui/widget/notification")
 
 function Qimao:progressStart(text)
     if self._bg then
