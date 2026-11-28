@@ -636,9 +636,6 @@ function Qimao:isChineseLang(lang)
     return Trans.isChineseLang(lang)
 end
 
-function Qimao:sourceScript(path)
-    return Trans.scriptFromLang(self:bookLanguage(path))
-end
 
 function Qimao:epubLanguage(path)
     self._langcache = self._langcache or {}
@@ -1219,28 +1216,6 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         return nil, ""
     end
 
-    -- 目標語言：以書本標明的語言優先，未標明時才抽樣
-    local online = false
-    if target ~= "" then
-        -- 用現在的內文判斷（metadata 不會更新，轉過語言後會過期）
-        online = self:isOnlineTarget(target, self:epubChineseContent(path), cfg)
-    end
-    local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
-    local stamp = self:stampOf(cfg)
-    local bidir = tonumber(cfg.bidir) == 1
-
-    -- 標籤已指明為目標字形，無需再改（標點／排版另計）
-    local src_script = self:sourceScript(path)
-    if not online and target ~= "" and src_script
-        and src_script == Trans.targetScript(target)
-        and (tonumber(cfg.quotes) or 0) == 0
-        and (tonumber(cfg.halfwidth) or 0) == 0
-        and (tonumber(cfg.clean) or 0) == 0 then
-        logger.info("s2t: already target script", tostring(src_script), tostring(target))
-        writeNum(P.ctmode, stamp)
-        return 0, ""
-    end
-
     -- 目標語言等於原書語言：直接用 .orig 還原，不必（也不必用 Edge 譯回去）
     local orig_lang = self:epubLanguage(orig)
     if orig_lang and target ~= "" and Trans.sameLanguage(target, orig_lang) then
@@ -1259,6 +1234,30 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         and not self:epubChineseContent(path) then
         logger.info("s2t: content is not chinese, restore original before script conversion", orig_lang)
         copyFile(orig, path)
+    end
+
+    -- 目標語言：以書本標明的語言優先，未標明時才抽樣
+    local online = false
+    if target ~= "" then
+        -- 用現在的內文判斷（metadata 不會更新，轉過語言後會過期）
+        online = self:isOnlineTarget(target, self:epubChineseContent(path), cfg)
+    end
+    local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
+    local stamp = self:stampOf(cfg)
+    local bidir = tonumber(cfg.bidir) == 1
+
+    -- 內文已經是目標字形，且沒有任何標點／排版要求 → 無需再改
+    if not online and target ~= "" and mode ~= 0
+        and (tonumber(cfg.quotes) or 0) == 0
+        and (tonumber(cfg.halfwidth) or 0) == 0
+        and (tonumber(cfg.clean) or 0) == 0 then
+        local sample = self:epubSample(path)
+        if sample and self:textMatchesTarget(sample, mode) then
+            logger.info("s2t: content already target script", tostring(target))
+            writeNum(P.ctmode, stamp)
+            self:setAppliedLang("epub", path, target)
+            return 0, ""
+        end
     end
 
     -- 語言快取：每種語言一份成品 + stamp 記錄（關閉 bidir 時直接寫入原檔）
