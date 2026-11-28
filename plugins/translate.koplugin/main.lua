@@ -420,6 +420,16 @@ end
 
 -- 自動模式：在開書／切章前把章節轉好
 -- 自動模式：靜默在背景轉換，不顯示任何對話框
+-- 需要聯網的操作先確認連線（未連線時 KOReader 會引導開 Wi-Fi）
+function Qimao:withNetwork(fn)
+    local okN, NetworkMgr = pcall(require, "ui/network/manager")
+    if not okN or type(NetworkMgr) ~= "table" then return fn() end
+    if NetworkMgr:isConnected() then return fn() end
+    logger.info("s2t: network not connected, asking")
+    if NetworkMgr:willRerunWhenConnected(fn) then return end
+    return fn()
+end
+
 function Qimao:runSilentEpub(path, cfg)
     local okJ, Job = pcall(require, "workers.job")
     if not okJ or type(Job) ~= "table" then
@@ -428,6 +438,7 @@ function Qimao:runSilentEpub(path, cfg)
         return
     end
     self._busy = path
+    logger.info("s2t: auto epub job start", path)
     Job.run(function()
         return { n = self:convertEpubBlocking(path, cfg) or 0 }
     end, {
@@ -441,6 +452,10 @@ function Qimao:runSilentEpub(path, cfg)
         on_failed = function(err)
             self._busy = nil
             logger.warn("s2t: auto epub failed", tostring(err))
+            UIManager:show(Notification:new{
+                text = T(_("翻譯失敗：%1"), tostring(err)),
+                timeout = 5,
+            })
         end,
     })
 end
@@ -448,8 +463,15 @@ end
 function Qimao:autoPrepareEpub(file, cfg)
     local stamp = self:stampOf(cfg)
     local P = self:epubPaths(file)
-    if readNum(P.ctmode) == stamp then return end
+    local done = readNum(P.ctmode)
+    logger.info("s2t: autoPrepareEpub", file, "stamp=" .. tostring(stamp), "ctmode=" .. tostring(done),
+        "lang=" .. tostring(cfg.lang), "s2t=" .. tostring(cfg.s2t))
+    if done == stamp then
+        logger.info("s2t: epub already converted, skip", file)
+        return
+    end
     local sample = self:epubSample(file)
+    logger.info("s2t: epub sample", tostring(sample and #sample or 0))
     if sample and self:textMatchesTarget(sample, tonumber(cfg.s2t) or 0) then
         writeNum(P.ctmode, stamp)
         logger.info("s2t: epub already target script, skip", file)
@@ -464,7 +486,7 @@ function Qimao:autoPrepareEpub(file, cfg)
             plugin:confirmOnline(cfg, file, function()
                 plugin._confirmed = plugin._confirmed or {}
                 plugin._confirmed[file] = true
-                plugin:runSilentEpub(file, cfg)
+                plugin:withNetwork(function() plugin:runSilentEpub(file, cfg) end)
             end)
         end)
         return
@@ -478,7 +500,10 @@ function Qimao:autoPrepare(file)
     if tonumber(cfg.auto) ~= 1 then return end
     if type(file) ~= "string" then return end
     if isEpubPath(file) and not file:find("/.moon/cache/", 1, true) then
-        pcall(self.autoPrepareEpub, self, file, cfg)
+        local ok, err = pcall(self.autoPrepareEpub, self, file, cfg)
+        if not ok then
+            logger.warn("s2t: autoPrepareEpub failed", tostring(err))
+        end
         return
     end
     if not file:find("/.moon/cache/", 1, true) then return end
@@ -1374,10 +1399,12 @@ end
 function Qimao:runMoonJob(kind, path, cfg)
     if kind == "epub" then
         local cur = readNum(self:epubPaths(path).ctmode)
-        if cur == self:stampOf(cfg) then
+        local want = self:stampOf(cfg)
+        logger.info("s2t: manual convert", path, "ctmode=" .. tostring(cur), "stamp=" .. tostring(want))
+        if cur == want then
             UIManager:show(Notification:new{
-                text = _("這本書已用相同設定轉換過，毋須重做。"),
-                timeout = 3,
+                text = _("這本書已用相同設定轉換過，毋須重做。若要重譯，請先清除快取。"),
+                timeout = 4,
             })
             return
         end
@@ -1953,12 +1980,14 @@ function Qimao:confirmOnline(cfg, path, on_ok)
     self._asking = self._asking or {}
     if self._declined[path] or self._asking[path] then return end
     self._asking[path] = true
+    logger.info("s2t: asking for online confirm", path)
     UIManager:show(ConfirmBox:new{
         text = _("本書需要使用 Edge 線上翻譯，必須聯網，一本書可能需要數分鐘。\n\n是否立即在背景開始？"),
         ok_text = _("背景翻譯"),
         cancel_text = _("取消"),
         ok_callback = function()
             self._asking[path] = nil
+            logger.info("s2t: online confirmed", path)
             on_ok()
         end,
         cancel_callback = function()
@@ -1974,7 +2003,7 @@ function Qimao:startJob(kind, path, cfg)
         return self:runMoonJob(kind, path, cfg)
     end
     self:confirmOnline(cfg, path, function()
-        self:runMoonJob(kind, path, cfg)
+        self:withNetwork(function() self:runMoonJob(kind, path, cfg) end)
     end)
 end
 
@@ -2013,6 +2042,7 @@ function Qimao:autoConvertDir(dir, cfg)
         self._tr_busy = dir
         local okJ, Job = pcall(require, "workers.job")
         if okJ and type(Job) == "table" then
+            logger.info("s2t: chapter translate job start", dir)
             Job.run(function()
                 return { n = self:convertDirBlocking(dir, job_cfg) or 0 }
             end, {
@@ -2025,6 +2055,10 @@ function Qimao:autoConvertDir(dir, cfg)
                 on_failed = function(err)
                     self._tr_busy = nil
                     logger.warn("s2t: translate chapter failed", tostring(err))
+                    UIManager:show(Notification:new{
+                        text = T(_("翻譯失敗：%1"), tostring(err)),
+                        timeout = 5,
+                    })
                 end,
             })
             return
@@ -2036,11 +2070,11 @@ function Qimao:autoConvertDir(dir, cfg)
             self:confirmOnline(cfg, dir, function()
                 self._confirmed = self._confirmed or {}
                 self._confirmed[dir] = true
-                launch_online()
+                self:withNetwork(launch_online)
             end)
             return 0
         end
-        launch_online()
+        self:withNetwork(launch_online)
         return 0
     end
     local ok, n = pcall(self.convertDirBlocking, self, dir, job_cfg)
