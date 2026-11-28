@@ -2371,7 +2371,10 @@ function Qimao:startAutoWatch()
                 end
             end
 
-            if SKIP_AUTO[pathKey(f)] then return end
+            if SKIP_AUTO[pathKey(f)] then
+                dbg("watcher skipped: language just changed, reopen the book")
+                return
+            end
             local epub_path = f
             if not epub_path:lower():match("%.epub$") then
                 local okS, Session = pcall(require, "reader.session")
