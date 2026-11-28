@@ -2084,43 +2084,53 @@ function Qimao:addToMainMenu(menu_items)
         },
         {
             text = _("快取與備份"),
-            sub_item_table_func = function()
-                local items = {
-                    {
-                        text = _("保留原文備份"),
-                        checked_func = function() return isOn("keep_orig") end,
-                        callback = function()
-                            setToggle("keep_orig", _("已保留 .orig 備份。"), _("日後不再保留備份。"))
-                        end,
+            sub_item_table = {
+                {
+                    text = _("保留"),
+                    sub_item_table = {
+                        {
+                            text = _("保留原文備份"),
+                            checked_func = function() return isOn("keep_orig") end,
+                            callback = function()
+                                setToggle("keep_orig", _("已保留 .orig 備份。"), _("日後不再保留備份。"))
+                            end,
+                        },
+                        {
+                            text = _("保留語言快取（切換目標語言時即時套用）"),
+                            checked_func = function() return isOn("bidir") end,
+                            callback = function()
+                                setToggle("bidir",
+                                    _("已保留語言快取（每種語言多佔一份空間）。"),
+                                    _("已關閉語言快取（切換目標語言需重新翻譯）。"))
+                            end,
+                        },
                     },
-                    {
-                        text = _("保留語言快取（切換目標語言時即時套用）"),
-                        checked_func = function() return isOn("bidir") end,
-                        callback = function()
-                            setToggle("bidir",
-                                _("已保留語言快取（每種語言多佔一份空間）。"),
-                                _("已關閉語言快取（切換目標語言需重新翻譯）。"))
-                        end,
-                    },
-                    {
-                        text = _("清除原文備份"),
-                        callback = function() self:clearOrig() end,
-                    },
-                    {
-                        text = _("清除全部翻譯快取"),
-                        callback = function() self:clearAllTr() end,
-                    },
-                }
-                for _i, lang in ipairs(self:listCaches()) do
-                    items[#items + 1] = {
-                        text = T(_("清除 %1 快取"), LANG_NAME[lang] or lang),
-                        callback = function() self:clearLang(lang) end,
-                    }
-                end
-                return items
-            end,
+                },
+                {
+                    text = _("清除"),
+                    sub_item_table_func = function()
+                        local items = {
+                            {
+                                text = _("清除原文備份"),
+                                callback = function() self:clearOrig() end,
+                            },
+                            {
+                                text = _("清除全部翻譯快取"),
+                                callback = function() self:clearAllTr() end,
+                            },
+                        }
+                        for _i, lang in ipairs(self:listCaches()) do
+                            items[#items + 1] = {
+                                text = T(_("清除 %1 快取"), LANG_NAME[lang] or lang),
+                                callback = function() self:clearLang(lang) end,
+                            }
+                        end
+                        return items
+                    end,
+                },
+            },
         },
-        {
+{
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{

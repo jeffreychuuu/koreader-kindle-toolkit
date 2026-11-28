@@ -123,11 +123,13 @@ bidir = 1           # keep one cached copy per language, instant switching
 ├ re-typeset this book only (no translation)
 ├ typography ▸            clean source styles when translating (checkbox)
 ├ caches & backups ▸
-│   ├ keep .orig backups
-│   ├ keep per-language caches
-│   ├ clear original backups
-│   ├ clear all translation caches
-│   └ clear <language> cache   ← only languages that actually exist
+│   ├ keep ▸
+│   │   ├ keep .orig backups
+│   │   └ keep per-language caches
+│   └ clear ▸
+│       ├ clear original backups
+│       ├ clear all translation caches
+│       └ clear <language> cache   ← only languages that actually exist
 └ help
 ```
 
