@@ -22,6 +22,8 @@ local Fs = require("s2t_fsutil")
 local Html = require("s2t_html")
 local Epub = require("s2t_epub")
 local Chapter = require("s2t_chapter")
+local Jobs = require("s2t_jobs")
+local Dbg = require("s2t_dbg")
 
 local LANGS = Cfg.LANGS
 local LANG_NAME = Cfg.LANG_NAME
@@ -32,9 +34,6 @@ local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 -- 所以以下狀態全部放在模組層級共用。
 local CURRENT              -- 目前 reader 使用的實例
 local WATCHER_STARTED = false
-local BUSY = {}            -- pathKey -> task key（避免重複入隊）
-local BUSY_SINCE = {}      -- pathKey -> os.time()（查不到任務時的保險）
-local STARTING = {}        -- 已排定延後啟動的檔案
 local SKIP_AUTO = {}       -- 改過語言、等重開書才自動轉換
 
 -- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
@@ -45,16 +44,9 @@ local function pathKey(path)
 end
 
 
--- ── 診斷記錄（寫入 koreader/translate-debug.log，方便排查）─────
-local DEBUG_LOG = DataStorage:getDataDir() .. "/translate-debug.log"
-
+-- ── 診斷記錄 ────────────────────────────────────────────
 local function dbg(fmt, ...)
-    local msg = select("#", ...) > 0 and string.format(fmt, ...) or fmt
-    logger.info("s2t: " .. msg)
-    local f = io.open(DEBUG_LOG, "a")
-    if not f then return end
-    f:write(os.date("%m-%d %H:%M:%S "), msg, "\n")
-    f:close()
+    Dbg.write(fmt, ...)
 end
 
 local Qimao = WidgetContainer:extend{
@@ -82,8 +74,7 @@ end
 function Qimao:setLang(lang)
     Cfg.setLang(lang)
     -- 改完語言唔好即刻重譯正在看的書，等重開書或用「立即翻譯」
-    for k in pairs(BUSY) do BUSY[k] = nil end
-    for k in pairs(BUSY_SINCE) do BUSY_SINCE[k] = nil end
+    Jobs.reset()
     local ui = CURRENT and CURRENT.ui
     local file = ui and ui.document and ui.document.file
     if type(file) == "string" then
@@ -140,14 +131,8 @@ end
 -- 自動模式：靜默在背景轉換，不顯示任何對話框
 -- 需要聯網的操作先確認連線（未連線時 KOReader 會引導開 Wi-Fi）
 function Qimao:withNetwork(fn)
-    local okN, NetworkMgr = pcall(require, "ui/network/manager")
-    if not okN or type(NetworkMgr) ~= "table" then return fn() end
-    if NetworkMgr:isConnected() then return fn() end
-    logger.info("s2t: network not connected, asking")
-    if NetworkMgr:willRerunWhenConnected(fn) then return end
-    return fn()
+    return Jobs.withNetwork(fn)
 end
-
 
 function Qimao:autoPrepareEpub(file, cfg)
     local stamp = self:stampOf(cfg)
@@ -174,10 +159,10 @@ function Qimao:autoPrepareEpub(file, cfg)
     logger.info("s2t: auto epub", file)
     -- 不論離線或 Edge，都等閱讀介面就緒後開進度視窗
     local key = pathKey(file)
-    if STARTING[key] then return end
-    STARTING[key] = true
+    if Jobs.isStarting(key) then return end
+    Jobs.markStarting(key)
     UIManager:scheduleIn(2, function()
-        STARTING[key] = nil
+        Jobs.clearStarting(key)
         local plugin = CURRENT
         if not plugin then return end
         dbg("deferred startJob %s", key)
@@ -1043,201 +1028,11 @@ function Qimao:bookTitle()
 end
 
 function Qimao:runMoonJob(kind, path, cfg, quiet)
-    local busy_key = pathKey(path)
-    if BUSY[busy_key] then
-        -- 標記可能因任務被取消／worker 死亡而殘留，先向任務表查證
-        local still = false
-        local okT, Tasks = pcall(require, "workers.tasks")
-        if okT and type(Tasks) == "table" and Tasks.get then
-            local okG, task = pcall(Tasks.get, BUSY[busy_key])
-            still = okG and task ~= nil and task.state ~= "finished"
-        else
-            still = (os.time() - (BUSY_SINCE[busy_key] or 0)) < 600
-        end
-        if still then
-            UIManager:show(Notification:new{
-                text = _("這本書已在翻譯中，請稍候。"),
-                timeout = 3,
-            })
-            return
-        end
-        dbg("busy marker was stale, cleared")
-        BUSY[busy_key] = nil
-    end
-    local online = self:needsOnline(kind, path, cfg)
-    if kind == "epub" then
-        local cur = readNum(self:epubPaths(path).ctmode)
-        local want = self:stampOf(cfg)
-        logger.info("s2t: manual convert", path, "ctmode=" .. tostring(cur), "stamp=" .. tostring(want))
-        if cur == want then
-            UIManager:show(Notification:new{
-                text = _("這本書已用相同設定轉換過，毋須重做。若要重譯，請先清除快取。"),
-                timeout = 4,
-            })
-            return
-        end
-    end
-    local okW, Dialog = pcall(require, "workers.ui.task_dialog")
-    local okJ, Job = pcall(require, "workers.job")
-    if not (okW and okJ) then
-        local n
-        if kind == "epub" then n = self:convertEpubBlocking(path, cfg)
-        else n = self:convertDirBlocking(path, cfg) end
-        if n then self:reloadCurrent() end
-        UIManager:show(InfoMessage:new{
-            text = n and T(_("已轉換 %1。"), n) or _("轉換失敗"),
-            timeout = 4,
-        })
-        return
-    end
+    return Jobs.run(self, kind, path, cfg, quiet)
+end
 
-    local plugin = self
-    local last_notice = 0
-    local function notify_progress(count, total)
-        if not quiet then return end
-        local now = os.time()
-        if now - last_notice < 3 then return end
-        last_notice = now
-        local text
-        if total and total > 0 then
-            text = T(_("翻譯中 %1/%2"), tostring(count or 0), tostring(total))
-        else
-            text = T(_("翻譯中 %1"), tostring(count or 0))
-        end
-        UIManager:show(Notification:new{ text = text, timeout = 2 })
-    end
-
-    dbg("runMoonJob kind=%s quiet=%s online=%s", tostring(kind), tostring(quiet), tostring(online))
-    local target = self:targetLang(cfg)
-    local lang_name = LANG_NAME[target] or target
-    local heading_title = (target ~= "" and lang_name ~= "")
-        and T(_("%1 → %2"), self:bookTitle(), lang_name)
-        or self:bookTitle()
-    local spec = {
-        key = "s2t\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
-        kind = "convert",
-        label = _("翻譯"),
-        title = heading_title,
-        text = online
-            and _("使用 Edge 線上翻譯（需聯網），可轉到背景繼續閱讀")
-            or _("離線簡繁轉換，可轉到背景繼續閱讀"),
-        restartable = false,
-        cancellable = true,
-        run = function(report, finish)
-            report(_("正在轉換…"), 0, 0)
-            local job = Job.run(function(progress)
-                local function cb(cur, total)
-                    pcall(progress, { count = cur, total = total or 0 })
-                end
-                if kind == "epub" then
-                    local n, title = plugin:convertEpubBlocking(path, cfg, cb)
-                    return { n = n or 0, title = title or "" }
-                end
-                return { n = plugin:convertDirBlocking(path, cfg, cb) or 0, title = "" }
-            end, {
-                name = "s2t.convert",
-                kind = "heavy",
-                on_progress = function(v)
-                    if type(v) == "table" then
-                        report(nil, v.count, v.total)
-                        notify_progress(v.count, v.total)
-                    end
-                end,
-                on_done = function(res)
-                    logger.info("s2t: job done n=", tostring(res and res.n))
-                    finish({ ok = true, n = res and res.n or 0, title = res and res.title or "" })
-                end,
-                on_failed = function(err)
-                    logger.warn("s2t: job failed:", tostring(err))
-                    dbg("job failed: %s", tostring(err))
-                    finish({ ok = false, err = err })
-                end,
-            })
-            return { cancel = function() job:cancel() end }
-        end,
-        on_done = function(result)
-            BUSY[busy_key] = nil
-            if result and result.ok then
-                plugin:reloadCurrent()
-                if (result.n or 0) == 0 then
-                    UIManager:show(Notification:new{
-                        text = _("已套用快取版本，已重新載入。"),
-                        timeout = 3,
-                    })
-                else
-                    UIManager:show(Notification:new{
-                        text = T(_("已轉換 %1，已重新載入。"), result.n),
-                        timeout = 3,
-                    })
-                end
-            else
-                UIManager:show(Notification:new{
-                    text = T(_("轉換失敗：%1"), tostring(result and result.err or "?")),
-                    timeout = 4,
-                })
-            end
-        end,
-    }
-    if quiet then
-        -- 只登記到背景工作清單，唔彈對話框
-        local okT, Tasks = pcall(require, "workers.tasks")
-        if okT and type(Tasks) == "table" and Tasks.enqueue then
-            local task, why = Tasks.enqueue(spec)
-            if task then
-                BUSY[busy_key] = spec.key
-                BUSY_SINCE[busy_key] = os.time()
-            end
-            if not task then
-                logger.warn("s2t: enqueue failed", tostring(why))
-                UIManager:show(Notification:new{
-                    text = T(_("無法加入背景工作：%1"), tostring(why)),
-                    timeout = 4,
-                })
-            end
-            return
-        end
-    end
-
-    local okE, Tasks = pcall(require, "workers.tasks")
-    local okStart, errStart, task, why
-    if okE and type(Tasks) == "table" and Tasks.enqueue then
-        task, why = Tasks.enqueue(spec)
-        dbg("enqueue result=%s", tostring(task and "ok" or tostring(why)))
-        if task then
-            BUSY[busy_key] = spec.key
-            BUSY_SINCE[busy_key] = os.time()
-            okStart, errStart = pcall(Dialog.follow, task)
-            -- 任務可能在對話框顯示前就結束（例如立即失敗），補一個結果提示
-            if task.done then
-                dbg("task finished before dialog: ok=%s err=%s", tostring(task.ok), tostring(task.err))
-                UIManager:show(Notification:new{
-                    text = task.ok and _("翻譯已完成。")
-                        or T(_("翻譯失敗：%1"), tostring(task.err or "?")),
-                    timeout = 6,
-                })
-            end
-        else
-            okStart = false
-            errStart = why
-            BUSY[busy_key] = nil
-            UIManager:show(Notification:new{
-                text = T(_("無法開始翻譯：%1"), tostring(why)),
-                timeout = 5,
-            })
-        end
-    else
-        BUSY[busy_key] = spec.key
-        BUSY_SINCE[busy_key] = os.time()
-        okStart, errStart = pcall(Dialog.start, spec)
-    end
-    if not okStart then
-        dbg("dialog failed: %s", tostring(errStart))
-        logger.warn("s2t: task dialog start failed:", tostring(errStart))
-        UIManager:show(InfoMessage:new{
-            text = T(_("無法啟動轉換：%1"), tostring(errStart)),
-            timeout = 4,
-        })
-    end
+function Qimao:startJob(kind, path, cfg)
+    return Jobs.start(self, kind, path, cfg)
 end
 
 -- ── 選單 ────────────────────────────────────────────────
@@ -1766,21 +1561,6 @@ function Qimao:needsOnline(kind, path, cfg)
     return self:isOnlineTarget(target, chinese, cfg)
 end
 
--- 使用 Edge 前詢問一次：說明需要聯網及所需時間，可選擇背景進行
-
--- 手動轉換：需要 Edge 就先問
-function Qimao:startJob(kind, path, cfg)
-    if self:alreadyTargetLang(kind, path, cfg) then
-        UIManager:show(Notification:new{
-            text = _("本書語言已與目標語言相同，毋須翻譯。"),
-            timeout = 4,
-        })
-        return
-    end
-    -- 需要 Edge 時一律開進度視窗，可按「後台運行」或「取消」
-    self:withNetwork(function() self:runMoonJob(kind, path, cfg, false) end)
-end
-
 -- 章節書是否仍有工作：設定變了，或有新章節（idx 大於已處理的最大值）
 function Qimao:dirNeedsWork(dir, cfg)
     local work = Chapter.needsWork(self, dir, cfg)
@@ -1814,10 +1594,10 @@ function Qimao:autoConvertDir(dir, cfg)
     end
     -- 不論離線或 Edge，一律經背景工作執行，並顯示進度視窗
     local key = pathKey(dir)
-    if STARTING[key] then return 0 end
-    STARTING[key] = true
+    if Jobs.isStarting(key) then return 0 end
+    Jobs.markStarting(key)
     UIManager:scheduleIn(2, function()
-        STARTING[key] = nil
+        Jobs.clearStarting(key)
         local plugin = CURRENT
         if plugin then plugin:startJob("dir", key, cfg) end
     end)
@@ -1838,10 +1618,9 @@ function Qimao:startAutoWatch()
             local f = reader and reader.document and reader.document.file
             if type(f) ~= "string" then return end
             local key = pathKey(f)
-            if BUSY[key] then
-                local epub_key = pathKey(f)
+            if Jobs.isBusy(key) then
                 if readNum(plugin:epubPaths(f).ctmode) == plugin:stampOf(cfg) then
-                    BUSY[epub_key] = nil
+                    Jobs.clearBusy(key)
                 else
                     return
                 end

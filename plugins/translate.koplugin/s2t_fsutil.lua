@@ -80,6 +80,15 @@ function Fs.listDir(path)
     return out
 end
 
+-- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
+function Fs.key(path)
+    if type(path) ~= "string" then return tostring(path) end
+    local okFfi, ffiutil = pcall(require, "ffi/util")
+    if not okFfi or type(ffiutil) ~= "table" or not ffiutil.realpath then return path end
+    local ok, resolved = pcall(ffiutil.realpath, path)
+    return (ok and resolved) or path
+end
+
 function Fs.attributes(path, field)
     return lfs.attributes(path, field)
 end

@@ -1,0 +1,256 @@
+--[[--
+Starting translation jobs.
+
+Wraps 月讀's workers so a job shows up in the background task list, optionally
+with a progress dialog, and keeps one job per book at a time.
+
+State is module level on purpose: KOReader builds a new plugin instance for
+every opened document, but there must still be a single queue entry per book.
+]]--
+
+local UIManager = require("ui/uimanager")
+local InfoMessage = require("ui/widget/infomessage")
+local Notification = require("ui/widget/notification")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local Fs = require("s2t_fsutil")
+local Dbg = require("s2t_dbg")
+
+local Jobs = {}
+
+local BUSY = {}         -- key -> task key
+local BUSY_SINCE = {}   -- key -> os.time()
+local STARTING = {}     -- key -> true（延後啟動中）
+
+function Jobs.isStarting(key)
+    return STARTING[key] == true
+end
+
+function Jobs.markStarting(key)
+    STARTING[key] = true
+end
+
+function Jobs.clearStarting(key)
+    STARTING[key] = nil
+end
+
+function Jobs.clearBusy(key)
+    BUSY[key] = nil
+    BUSY_SINCE[key] = nil
+end
+
+function Jobs.reset()
+    for k in pairs(BUSY) do BUSY[k] = nil end
+    for k in pairs(BUSY_SINCE) do BUSY_SINCE[k] = nil end
+end
+
+-- 需要聯網的操作先確認連線（未連線時 KOReader 會引導開 Wi-Fi）
+function Jobs.withNetwork(fn)
+    local okN, NetworkMgr = pcall(require, "ui/network/manager")
+    if not okN or type(NetworkMgr) ~= "table" then return fn() end
+    if NetworkMgr:isConnected() then return fn() end
+    Dbg.write("network not connected, asking")
+    if NetworkMgr:willRerunWhenConnected(fn) then return end
+    return fn()
+end
+
+-- 忙碌標記可能因任務被取消／worker 死亡而殘留，先向任務表查證
+local function stillRunning(key)
+    local task_key = BUSY[key]
+    if not task_key then return false end
+    local okT, Tasks = pcall(require, "workers.tasks")
+    if okT and type(Tasks) == "table" and Tasks.get then
+        local okG, task = pcall(Tasks.get, task_key)
+        return okG and task ~= nil and task.state ~= "finished"
+    end
+    return (os.time() - (BUSY_SINCE[key] or 0)) < 600
+end
+
+function Jobs.isBusy(key)
+    if not BUSY[key] then return false end
+    if stillRunning(key) then return true end
+    Dbg.write("busy marker was stale, cleared")
+    BUSY[key] = nil
+    BUSY_SINCE[key] = nil
+    return false
+end
+
+local function notify(text, timeout)
+    UIManager:show(Notification:new{ text = text, timeout = timeout or 4 })
+end
+
+function Jobs.run(ctx, kind, path, cfg, quiet)
+    local busy_key = Fs.key(path)
+    if Jobs.isBusy(busy_key) then
+        notify(_("這本書已在翻譯中，請稍候。"), 3)
+        return
+    end
+
+    local online = ctx:needsOnline(kind, path, cfg)
+    if kind == "epub" then
+        local cur = Fs.readNum(ctx:epubPaths(path).ctmode)
+        local want = ctx:stampOf(cfg)
+        Dbg.write("manual convert ctmode=%s stamp=%s", tostring(cur), tostring(want))
+        if cur == want then
+            notify(_("這本書已用相同設定轉換過，毋須重做。若要重譯，請先清除快取。"), 4)
+            return
+        end
+    end
+
+    local okW, Dialog = pcall(require, "workers.ui.task_dialog")
+    local okJ, Job = pcall(require, "workers.job")
+    if not (okW and okJ) then
+        local n
+        if kind == "epub" then n = ctx:convertEpubBlocking(path, cfg)
+        else n = ctx:convertDirBlocking(path, cfg) end
+        if n then ctx:reloadCurrent() end
+        UIManager:show(InfoMessage:new{
+            text = n and T(_("已轉換 %1。"), n) or _("轉換失敗"),
+            timeout = 4,
+        })
+        return
+    end
+
+    local last_notice = 0
+    local function notify_progress(count, total)
+        if not quiet then return end
+        local now = os.time()
+        if now - last_notice < 3 then return end
+        last_notice = now
+        if total and total > 0 then
+            notify(T(_("翻譯中 %1/%2"), tostring(count or 0), tostring(total)), 2)
+        else
+            notify(T(_("翻譯中 %1"), tostring(count or 0)), 2)
+        end
+    end
+
+    Dbg.write("runMoonJob kind=%s quiet=%s online=%s", tostring(kind), tostring(quiet), tostring(online))
+
+    local target = ctx:targetLang(cfg)
+    local lang_name = require("s2t_config").LANG_NAME[target] or target
+    local heading = (target ~= "" and lang_name ~= "")
+        and T(_("%1 → %2"), ctx:bookTitle(), lang_name)
+        or ctx:bookTitle()
+
+    local spec = {
+        key = "s2t\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
+        kind = "convert",
+        label = _("翻譯"),
+        title = heading,
+        text = online
+            and _("使用 Edge 線上翻譯（需聯網），可轉到背景繼續閱讀")
+            or _("離線簡繁轉換，可轉到背景繼續閱讀"),
+        restartable = false,
+        cancellable = true,
+        run = function(report, finish)
+            report(_("正在轉換…"), 0, 0)
+            local job = Job.run(function(progress)
+                local function cb(cur, total)
+                    pcall(progress, { count = cur, total = total or 0 })
+                end
+                if kind == "epub" then
+                    local n, title = ctx:convertEpubBlocking(path, cfg, cb)
+                    return { n = n or 0, title = title or "" }
+                end
+                return { n = ctx:convertDirBlocking(path, cfg, cb) or 0, title = "" }
+            end, {
+                name = "s2t.convert",
+                kind = "heavy",
+                on_progress = function(v)
+                    if type(v) == "table" then
+                        report(nil, v.count, v.total)
+                        notify_progress(v.count, v.total)
+                    end
+                end,
+                on_done = function(res)
+                    Dbg.write("job done n=%s", tostring(res and res.n))
+                    finish({ ok = true, n = res and res.n or 0, title = res and res.title or "" })
+                end,
+                on_failed = function(err)
+                    Dbg.write("job failed: %s", tostring(err))
+                    finish({ ok = false, err = err })
+                end,
+            })
+            return { cancel = function() job:cancel() end }
+        end,
+        on_done = function(result)
+            BUSY[busy_key] = nil
+            BUSY_SINCE[busy_key] = nil
+            if result and result.ok then
+                ctx:reloadCurrent()
+                if (result.n or 0) == 0 then
+                    notify(_("已套用快取版本，已重新載入。"), 3)
+                else
+                    notify(T(_("已轉換 %1，已重新載入。"), result.n), 3)
+                end
+            else
+                notify(T(_("轉換失敗：%1"), tostring(result and result.err or "?")), 4)
+            end
+        end,
+    }
+
+    if quiet then
+        local okT, Tasks = pcall(require, "workers.tasks")
+        if okT and type(Tasks) == "table" and Tasks.enqueue then
+            local task, why = Tasks.enqueue(spec)
+            if task then
+                BUSY[busy_key] = spec.key
+                BUSY_SINCE[busy_key] = os.time()
+            else
+                Dbg.write("enqueue failed: %s", tostring(why))
+                notify(T(_("無法加入背景工作：%1"), tostring(why)), 4)
+            end
+            return
+        end
+    end
+
+    local okE, Tasks = pcall(require, "workers.tasks")
+    local okStart, errStart, task, why
+    if okE and type(Tasks) == "table" and Tasks.enqueue then
+        task, why = Tasks.enqueue(spec)
+        Dbg.write("enqueue result=%s", tostring(task and "ok" or tostring(why)))
+        if task then
+            BUSY[busy_key] = spec.key
+            BUSY_SINCE[busy_key] = os.time()
+            okStart, errStart = pcall(Dialog.follow, task)
+            if task.done then
+                Dbg.write("task finished before dialog: ok=%s err=%s", tostring(task.ok), tostring(task.err))
+                notify(task.ok and _("翻譯已完成。")
+                    or T(_("翻譯失敗：%1"), tostring(task.err or "?")), 6)
+            end
+        else
+            okStart = false
+            errStart = why
+            notify(T(_("無法開始翻譯：%1"), tostring(why)), 5)
+        end
+    else
+        BUSY[busy_key] = spec.key
+        BUSY_SINCE[busy_key] = os.time()
+        okStart, errStart = pcall(Dialog.start, spec)
+    end
+
+    if not okStart then
+        Dbg.write("dialog failed: %s", tostring(errStart))
+        UIManager:show(InfoMessage:new{
+            text = T(_("無法啟動轉換：%1"), tostring(errStart)),
+            timeout = 4,
+        })
+    end
+end
+
+function Jobs.start(ctx, kind, path, cfg)
+    if ctx:alreadyTargetLang(kind, path, cfg) then
+        notify(_("本書語言已與目標語言相同，毋須翻譯。"), 4)
+        return
+    end
+    -- 一律開進度視窗（可按「後台運行」或「取消」）；只有 Edge 才需要聯網
+    local function run() Jobs.run(ctx, kind, path, cfg, false) end
+    if ctx:needsOnline(kind, path, cfg) then
+        Jobs.withNetwork(run)
+    else
+        run()
+    end
+end
+
+return Jobs
