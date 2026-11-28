@@ -2,7 +2,7 @@
 -- Run: luajit tests/test_translate.lua
 
 package.path = "plugins/translate.koplugin/?.lua;" .. package.path
-local Trans = require("translate")
+local Trans = require("s2t_edge")
 
 local passed, failed = 0, 0
 

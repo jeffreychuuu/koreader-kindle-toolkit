@@ -5,8 +5,8 @@ Depends on translate.lua (Edge engine, batching, caches) and convert.lua (script
 detection). No UI, no file-system layout knowledge.
 ]]--
 
-local Trans = require("translate")
-local Conv = require("convert")
+local Trans = require("s2t_edge")
+local Conv = require("s2t_convert")
 
 local Html = {}
 

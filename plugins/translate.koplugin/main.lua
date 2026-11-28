@@ -14,12 +14,12 @@ local CACHE = DataStorage:getDataDir() .. "/.moon/cache"
 local MARKER = ".typography"
 local MODEFILE = ".applied_mode"
 
-local Trans = require("translate")
-local Cfg = require("config")
-local Conv = require("convert")
-local Cache = require("cache")
-local Fs = require("fsutil")
-local Html = require("html")
+local Trans = require("s2t_edge")
+local Cfg = require("s2t_config")
+local Conv = require("s2t_convert")
+local Cache = require("s2t_cache")
+local Fs = require("s2t_fsutil")
+local Html = require("s2t_html")
 
 local LANGS = Cfg.LANGS
 local LANG_NAME = Cfg.LANG_NAME

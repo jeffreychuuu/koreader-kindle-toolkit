@@ -3,10 +3,10 @@
 
 package.path = "plugins/translate.koplugin/?.lua;" .. package.path
 
-local Cfg = require("config")
-local Conv = require("convert")
-local Cache = require("cache")
-local Fs = require("fsutil")
+local Cfg = require("s2t_config")
+local Conv = require("s2t_convert")
+local Cache = require("s2t_cache")
+local Fs = require("s2t_fsutil")
 
 local passed, failed = 0, 0
 local function eq(got, want, name)
