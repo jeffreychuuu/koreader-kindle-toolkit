@@ -38,6 +38,14 @@ for _i, item in ipairs(LANGS) do LANG_NAME[item.code] = item.name end
 
 local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 
+-- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
+local function pathKey(path)
+    if type(path) ~= "string" then return tostring(path) end
+    local ok, resolved = pcall(ffiutil.realpath, path)
+    return (ok and resolved) or path
+end
+
+
 local Qimao = WidgetContainer:extend{
     name = "s2t",
     is_doc_only = false,
@@ -455,14 +463,15 @@ function Qimao:autoPrepareEpub(file, cfg)
         return
     end
     logger.info("s2t: auto epub", file)
+    local key = pathKey(file)
     if self:needsOnline("epub", file, cfg) and tonumber(cfg.confirm_online) == 1
-        and not (self._confirmed and self._confirmed[file]) then
+        and not (self._confirmed and self._confirmed[key]) then
         local plugin = self
         -- 開啟書籍時不宜彈出對話框，待畫面穩定後再詢問
         UIManager:scheduleIn(2, function()
             plugin:confirmOnline(cfg, file, function(mode)
                 plugin._confirmed = plugin._confirmed or {}
-                plugin._confirmed[file] = true
+                plugin._confirmed[key] = true
                 UIManager:show(Notification:new{
                     text = _("已開始背景翻譯，完成後會自動重新載入。"),
                     timeout = 4,
@@ -1997,10 +2006,12 @@ end
 
 -- 使用 Edge 前詢問一次：說明需要聯網及所需時間，可選擇背景進行
 function Qimao:confirmOnline(cfg, path, on_choice)
+    path = pathKey(path)
     if tonumber(cfg.confirm_online) ~= 1 then return on_choice("background") end
     self._declined = self._declined or {}
     self._asking = self._asking or {}
-    if self._declined[path] or self._asking[path] then return end
+    self._confirmed = self._confirmed or {}
+    if self._confirmed[path] or self._declined[path] or self._asking[path] then return end
     self._asking[path] = true
     logger.info("s2t: asking for online confirm", path)
     local box
@@ -2075,10 +2086,11 @@ function Qimao:autoConvertDir(dir, cfg)
         self:runMoonJob("dir", dir, cfg, mode == "background")
     end
     if online then
-        if tonumber(cfg.confirm_online) == 1 and not (self._confirmed and self._confirmed[dir]) then
+        local dir_key = pathKey(dir)
+        if tonumber(cfg.confirm_online) == 1 and not (self._confirmed and self._confirmed[dir_key]) then
             self:confirmOnline(cfg, dir, function(mode)
                 self._confirmed = self._confirmed or {}
-                self._confirmed[dir] = true
+                self._confirmed[dir_key] = true
                 self:withNetwork(function() launch_online(mode) end)
             end)
             return 0
