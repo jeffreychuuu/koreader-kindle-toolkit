@@ -17,6 +17,7 @@ local MODEFILE = ".applied_mode"
 local Trans = require("translate")
 local Cfg = require("config")
 local Conv = require("convert")
+local Cache = require("cache")
 
 local LANGS = Cfg.LANGS
 local LANG_NAME = Cfg.LANG_NAME
@@ -342,12 +343,11 @@ end
 -- ── 翻譯 ────────────────────────────────────────────────
 
 function Qimao:trCacheFile(dir, target)
-    return dir .. "/book.tr-" .. target .. ".jsonl"
+    return Cache.trCacheFile(dir, target)
 end
 
 function Qimao:trPaths(dir, target)
-    local book = dir .. "/book.tr-" .. target
-    return book, book .. ".stamp"
+    return Cache.trPaths(dir, target)
 end
 
 -- 判斷一段 HTML 是否含有足夠的中文字（用 OpenCC 詞表）
@@ -1583,37 +1583,25 @@ function Qimao:hasOrigBackup()
 end
 
 function Qimao:listCaches()
-    local found, seen = {}, {}
-    local function add(lang)
-        if lang and lang ~= "" and not seen[lang] then
-            seen[lang] = true
-            found[#found + 1] = lang
-        end
-    end
     local epub = self:currentEpub()
     if epub then
         local P = self:epubPaths(epub)
-        if lfs.attributes(P.s2t, "mode") == "file" then add("zh-Hant") end
-        if lfs.attributes(P.t2s, "mode") == "file" then add("zh-Hans") end
-        local ok, iter, name = pcall(lfs.dir, P.dir)
-        if ok then
-            for f in iter, name do
-                add(f:match("^book%.tr%-(.+)%.stamp$"))
-            end
+        local found = Cache.listLanguages(P.dir, "epub")
+        -- 舊式 s2t/t2s 成品也要列出
+        local has = {}
+        for _i, lang in ipairs(found) do has[lang] = true end
+        if lfs.attributes(P.s2t, "mode") == "file" and not has["zh-Hant"] then
+            found[#found + 1] = "zh-Hant"
+        end
+        if lfs.attributes(P.t2s, "mode") == "file" and not has["zh-Hans"] then
+            found[#found + 1] = "zh-Hans"
         end
         table.sort(found)
         return found
     end
     local dir = self:currentDir()
-    if not dir then return found end
-    local ok, iter, name = pcall(lfs.dir, dir)
-    if ok then
-        for f in iter, name do
-            add(f:match("^tr%-(.+)%.jsonl$"))
-        end
-    end
-    table.sort(found)
-    return found
+    if not dir then return {} end
+    return Cache.listLanguages(dir, "dir")
 end
 
 function Qimao:clearLang(lang)
@@ -2028,29 +2016,22 @@ end
 
 -- 記錄「這本書上一次套用了哪個目標語言」。
 -- metadata 永遠是原始的，單靠它無法知道內文被轉過，會誤判「已經是目標語言」。
+-- 工作目錄：EPUB 由 epubPaths 決定，章節書就是章節目錄本身
+function Qimao:workDirFor(kind, path)
+    if kind == "epub" then return self:epubPaths(path).dir end
+    return path
+end
+
 function Qimao:appliedLangFile(kind, path)
-    if kind == "epub" then
-        return self:epubPaths(path).dir .. "/applied_lang"
-    end
-    return path .. "/applied_lang"
+    return Cache.appliedLangFile(self:workDirFor(kind, path))
 end
 
 function Qimao:appliedLang(kind, path)
-    local f = io.open(self:appliedLangFile(kind, path), "r")
-    if not f then return "" end
-    local value = (f:read("*a") or ""):gsub("%s+$", "")
-    f:close()
-    return value
+    return Cache.appliedLang(self:workDirFor(kind, path))
 end
 
 function Qimao:setAppliedLang(kind, path, lang)
-    local file = self:appliedLangFile(kind, path)
-    if lang == nil or lang == "" then
-        os.remove(file)
-        return
-    end
-    local f = io.open(file, "w")
-    if f then f:write(lang, "\n"); f:close() end
+    Cache.setAppliedLang(self:workDirFor(kind, path), lang)
 end
 
 -- 書本是否已等於目標語言。

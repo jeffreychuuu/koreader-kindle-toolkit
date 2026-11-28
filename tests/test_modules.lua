@@ -5,6 +5,7 @@ package.path = "plugins/translate.koplugin/?.lua;" .. package.path
 
 local Cfg = require("config")
 local Conv = require("convert")
+local Cache = require("cache")
 
 local passed, failed = 0, 0
 local function eq(got, want, name)
@@ -48,6 +49,32 @@ eq(back.s2t, 2, "read s2t as number")
 eq(back.force_online, 1, "read flag")
 eq(back.bidir, 0, "read bidir")
 eq(back.keep_orig, 1, "read keep_orig")
+
+-- cache --------------------------------------------------------------------
+local dir = "/tmp/s2t-cache-test"
+os.execute("rm -rf " .. dir .. " && mkdir -p " .. dir)
+eq(Cache.trCacheFile(dir, "en"), dir .. "/book.tr-en.jsonl", "trCacheFile name")
+local book, stamp = Cache.trPaths(dir, "en")
+eq(book, dir .. "/book.tr-en", "trPaths book")
+eq(stamp, dir .. "/book.tr-en.stamp", "trPaths stamp")
+
+eq(Cache.appliedLang(dir), "", "appliedLang empty")
+Cache.setAppliedLang(dir, "zh-Hant")
+eq(Cache.appliedLang(dir), "zh-Hant", "appliedLang round-trip")
+Cache.setAppliedLang(dir, nil)
+eq(Cache.appliedLang(dir), "", "appliedLang cleared")
+
+for _, name in ipairs({ "book.tr-en.stamp", "book.tr-zh-Hant.stamp", "tr-ja.jsonl" }) do
+    local f = io.open(dir .. "/" .. name, "w"); f:write("x"); f:close()
+end
+local langs = Cache.listLanguages(dir, "epub")
+eq(#langs, 2, "listLanguages epub count")
+eq(langs[1], "en", "listLanguages sorted first")
+eq(langs[2], "zh-Hant", "listLanguages sorted second")
+local chap = Cache.listLanguages(dir, "dir")
+eq(#chap, 1, "listLanguages dir count")
+eq(chap[1], "ja", "listLanguages dir entry")
+os.execute("rm -rf " .. dir)
 
 -- convert: typography ------------------------------------------------------
 local html = '<p style="font-family:x">A</p><font color="red">B</font><p> </p><br><br>x&nbsp;y'
