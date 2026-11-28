@@ -2,7 +2,6 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local UIManager = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
 local ConfirmBox = require("ui/widget/confirmbox")
-local MultiConfirmBox = require("ui/widget/multiconfirmbox")
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
 local _ = require("gettext")
@@ -464,9 +463,7 @@ function Qimao:autoPrepareEpub(file, cfg)
                 plugin._confirmed = plugin._confirmed or {}
                 plugin._confirmed[file] = true
                 UIManager:show(Notification:new{
-                    text = mode == "background"
-                        and _("已開始背景翻譯，完成後會自動重新載入。")
-                        or _("開始翻譯…"),
+                    text = _("已開始背景翻譯，完成後會自動重新載入。"),
                     timeout = 4,
                 })
                 plugin:withNetwork(function()
@@ -1882,7 +1879,7 @@ function Qimao:addToMainMenu(menu_items)
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 時會先詢問：選「當前翻譯」會顯示進度，選「背景翻譯」則可繼續閱讀、稍後於背景工作查看進度。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 時會先詢問，選擇「背景翻譯」後可繼續閱讀，並於背景工作查看進度。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,
                 })
             end,
@@ -1988,18 +1985,15 @@ function Qimao:confirmOnline(cfg, path, on_choice)
     if self._declined[path] or self._asking[path] then return end
     self._asking[path] = true
     logger.info("s2t: asking for online confirm", path)
-    local function answer(mode)
-        self._asking[path] = nil
-        logger.info("s2t: online confirmed", tostring(mode), path)
-        on_choice(mode)
-    end
-    UIManager:show(MultiConfirmBox:new{
-        text = _("本書需要使用 Edge 線上翻譯，必須聯網，一本書可能需要數分鐘。\n\n要如何進行？"),
-        choice1_text = _("當前翻譯"),
-        choice1_callback = function() answer("foreground") end,
-        choice2_text = _("背景翻譯"),
-        choice2_callback = function() answer("background") end,
+    UIManager:show(ConfirmBox:new{
+        text = _("本書需要使用 Edge 線上翻譯，必須聯網，一本書可能需要數分鐘。\n\n是否在背景進行？"),
+        ok_text = _("背景翻譯"),
         cancel_text = _("取消"),
+        ok_callback = function()
+            self._asking[path] = nil
+            logger.info("s2t: online confirmed", path)
+            on_choice("background")
+        end,
         cancel_callback = function()
             self._asking[path] = nil
             self._declined[path] = true
