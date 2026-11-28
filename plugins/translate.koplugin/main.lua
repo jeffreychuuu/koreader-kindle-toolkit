@@ -466,10 +466,6 @@ function Qimao:withNetwork(fn)
     return fn()
 end
 
-function Qimao:runSilentEpub(path, cfg)
-    logger.info("s2t: auto epub job start", path)
-    self:runMoonJob("epub", path, cfg, true)
-end
 
 function Qimao:autoPrepareEpub(file, cfg)
     local stamp = self:stampOf(cfg)
@@ -494,21 +490,17 @@ function Qimao:autoPrepareEpub(file, cfg)
         return
     end
     logger.info("s2t: auto epub", file)
-    if self:needsOnline("epub", file, cfg) then
-        -- 需要 Edge：等閱讀介面就緒才開視窗（在 showReader hook 內開會被關掉）
-        local key = pathKey(file)
-        if STARTING[key] then return end
-        STARTING[key] = true
-        UIManager:scheduleIn(2, function()
-            STARTING[key] = nil
-            local plugin = CURRENT
-            if not plugin then return end
-            dbg("deferred startJob %s", key)
-            plugin:startJob("epub", key, cfg)
-        end)
-        return
-    end
-    self:runSilentEpub(file, cfg)
+    -- 不論離線或 Edge，都等閱讀介面就緒後開進度視窗
+    local key = pathKey(file)
+    if STARTING[key] then return end
+    STARTING[key] = true
+    UIManager:scheduleIn(2, function()
+        STARTING[key] = nil
+        local plugin = CURRENT
+        if not plugin then return end
+        dbg("deferred startJob %s", key)
+        plugin:startJob("epub", key, cfg)
+    end)
 end
 
 -- ── 本地 EPUB ────────────────────────────────────────────
@@ -1626,7 +1618,9 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         kind = "convert",
         label = _("翻譯"),
         title = heading_title,
-        text = online and _("使用 Edge 線上翻譯（需聯網），可轉到背景繼續閱讀") or nil,
+        text = online
+            and _("使用 Edge 線上翻譯（需聯網），可轉到背景繼續閱讀")
+            or _("離線簡繁轉換，可轉到背景繼續閱讀"),
         restartable = false,
         cancellable = true,
         run = function(report, finish)
@@ -2264,9 +2258,7 @@ function Qimao:autoConvertDir(dir, cfg)
     if type(dir) ~= "string" then return 0 end
     local target = self:targetLang(cfg)
     if target == "" then return 0 end
-    if self:alreadyTargetLang("dir", dir, cfg) then
-        return 0
-    end
+    if self:alreadyTargetLang("dir", dir, cfg) then return 0 end
     local online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""), cfg)
     if not online then
         local mode = (target == "zh-Hant") and 1 or 2
@@ -2286,32 +2278,16 @@ function Qimao:autoConvertDir(dir, cfg)
             return 0
         end
     end
-    local job_cfg = {
-        lang = target, s2t = tonumber(cfg.s2t) or 0,
-        force_online = tonumber(cfg.force_online) or 0,
-        clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
-        halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
-    }
-    if online then
-        local key = pathKey(dir)
-        if STARTING[key] then return 0 end
-        STARTING[key] = true
-        UIManager:scheduleIn(2, function()
-            STARTING[key] = nil
-            local plugin = CURRENT
-            if plugin then plugin:startJob("dir", key, cfg) end
-        end)
-        return 0
-    end
-    local ok, n = pcall(self.convertDirBlocking, self, dir, job_cfg)
-    if not ok then
-        logger.warn("s2t: auto dir failed", n)
-        return 0
-    end
-    if (n or 0) > 0 then
-        logger.info("s2t: auto converted", tostring(n), dir)
-    end
-    return n or 0
+    -- 不論離線或 Edge，一律經背景工作執行，並顯示進度視窗
+    local key = pathKey(dir)
+    if STARTING[key] then return 0 end
+    STARTING[key] = true
+    UIManager:scheduleIn(2, function()
+        STARTING[key] = nil
+        local plugin = CURRENT
+        if plugin then plugin:startJob("dir", key, cfg) end
+    end)
+    return 0
 end
 
 -- 背景監看：不論章節書或本地 EPUB，只要開啟的書不是目標語言就自動轉換
