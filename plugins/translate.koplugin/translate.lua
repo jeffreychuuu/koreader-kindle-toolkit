@@ -22,6 +22,7 @@ M.ENDPOINT = "https://edge.microsoft.com/translate/translatetext"
 M.BATCH = 40
 M.MAX_CHARS = 4000
 M.RETRIES = 3
+M.TIMEOUT = 15
 
 -- languages we can reach without the network
 M.SCRIPT_TARGETS = {

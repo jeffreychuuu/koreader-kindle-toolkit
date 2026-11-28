@@ -448,6 +448,10 @@ function Qimao:runSilentEpub(path, cfg)
             self._busy = nil
             self:reloadCurrent()
             logger.info("s2t: auto epub done", tostring(res and res.n))
+            UIManager:show(Notification:new{
+                text = T(_("翻譯完成，已重新載入（%1 個檔案）。"), tostring(res and res.n or 0)),
+                timeout = 4,
+            })
         end,
         on_failed = function(err)
             self._busy = nil
@@ -486,6 +490,10 @@ function Qimao:autoPrepareEpub(file, cfg)
             plugin:confirmOnline(cfg, file, function()
                 plugin._confirmed = plugin._confirmed or {}
                 plugin._confirmed[file] = true
+                UIManager:show(Notification:new{
+                    text = _("已開始背景翻譯，完成後會自動重新載入。"),
+                    timeout = 4,
+                })
                 plugin:withNetwork(function() plugin:runSilentEpub(file, cfg) end)
             end)
         end)
@@ -2050,7 +2058,13 @@ function Qimao:autoConvertDir(dir, cfg)
                 kind = "heavy",
                 on_done = function(res)
                     self._tr_busy = nil
-                    if res and (res.n or 0) > 0 then pcall(self.reloadCurrent, self) end
+                    if res and (res.n or 0) > 0 then
+                        pcall(self.reloadCurrent, self)
+                        UIManager:show(Notification:new{
+                            text = T(_("本章翻譯完成（%1 章）。"), tostring(res.n)),
+                            timeout = 3,
+                        })
+                    end
                 end,
                 on_failed = function(err)
                     self._tr_busy = nil
