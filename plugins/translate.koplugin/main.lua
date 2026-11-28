@@ -1899,7 +1899,7 @@ function Qimao:addToMainMenu(menu_items)
     end
 
     local convert_item = {
-        text = _("轉換本書（立即）"),
+        text = _("翻譯本書（立即）"),
         callback = function()
             local ok, err = pcall(function()
                 local cfg = self:readCfg()
@@ -1994,7 +1994,7 @@ function Qimao:addToMainMenu(menu_items)
     end
     local base_items = {
         {
-            text = _("自動翻譯（開書／切章時）"),
+            text = _("自動翻譯"),
             checked_func = function() return isOn("auto") end,
             callback = function()
                 setToggle("auto", _("已開啟自動翻譯。"), _("已關閉自動翻譯。"))
@@ -2104,7 +2104,7 @@ function Qimao:addToMainMenu(menu_items)
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「翻譯本書（立即）」。需要 Edge 翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,
                 })
             end,
