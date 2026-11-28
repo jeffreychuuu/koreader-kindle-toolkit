@@ -14,8 +14,8 @@ local Notification = require("ui/widget/notification")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
-local Fs = require("s2t_fsutil")
-local Dbg = require("s2t_dbg")
+local Fs = require("translate_fsutil")
+local Dbg = require("translate_dbg")
 
 local Jobs = {}
 
@@ -128,13 +128,13 @@ function Jobs.run(ctx, kind, path, cfg, quiet)
     Dbg.write("runMoonJob kind=%s quiet=%s online=%s", tostring(kind), tostring(quiet), tostring(online))
 
     local target = ctx:targetLang(cfg)
-    local lang_name = require("s2t_config").LANG_NAME[target] or target
+    local lang_name = require("translate_config").LANG_NAME[target] or target
     local heading = (target ~= "" and lang_name ~= "")
         and T(_("%1 → %2"), ctx:bookTitle(), lang_name)
         or ctx:bookTitle()
 
     local spec = {
-        key = "s2t\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
+        key = "translate\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
         kind = "convert",
         label = _("翻譯"),
         title = heading,
@@ -155,7 +155,7 @@ function Jobs.run(ctx, kind, path, cfg, quiet)
                 end
                 return { n = ctx:convertDirBlocking(path, cfg, cb) or 0, title = "" }
             end, {
-                name = "s2t.convert",
+                name = "translate.convert",
                 kind = "heavy",
                 on_progress = function(v)
                     if type(v) == "table" then

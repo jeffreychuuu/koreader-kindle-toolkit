@@ -15,7 +15,7 @@ local LOG = data_dir .. "/translate-debug.log"
 
 function Dbg.write(fmt, ...)
     local msg = select("#", ...) > 0 and string.format(fmt, ...) or fmt
-    if okLogger and logger then logger.info("s2t: " .. msg) end
+    if okLogger and logger then logger.info("translate: " .. msg) end
     local f = io.open(LOG, "a")
     if not f then return end
     f:write(os.date("%m-%d %H:%M:%S "), msg, "\n")

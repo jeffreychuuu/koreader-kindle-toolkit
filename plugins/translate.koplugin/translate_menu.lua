@@ -10,8 +10,8 @@ local InfoMessage = require("ui/widget/infomessage")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
-local Cfg = require("s2t_config")
-local Trans = require("s2t_edge")
+local Cfg = require("translate_config")
+local Trans = require("translate_edge")
 
 local LANGS = Cfg.LANGS
 local LANG_NAME = Cfg.LANG_NAME
@@ -47,7 +47,7 @@ function Menu.build(self, menu_items)
                 self:startJob(epub and "epub" or "dir", epub or dir, cfg)
             end)
             if not ok then
-                logger.warn("s2t: convert menu failed:", tostring(err))
+                logger.warn("translate: convert menu failed:", tostring(err))
                 UIManager:show(InfoMessage:new{
                     text = T(_("轉換出錯：%1"), tostring(err)),
                     timeout = 6,
@@ -265,7 +265,7 @@ function Menu.build(self, menu_items)
     }
 
 
-    menu_items.s2t = {
+    menu_items.translate = {
         text = _("翻譯"),
         sub_item_table = base_items,
     }
@@ -276,13 +276,13 @@ end
 function Menu.hookPanel(self)
     local ok, Panel = pcall(require, "features.ime.panel")
     if not ok or type(Panel) ~= "table" or type(Panel.actions) ~= "function" then return false end
-    if Panel._s2t_hooked then return true end
+    if Panel._translate_hooked then return true end
     local orig = Panel.actions
     local plugin = self
     Panel.actions = function()
         local list = orig()
         list[#list + 1] = {
-            id = "s2t_switch",
+            id = "translate_switch",
             title = _("翻譯"),
             icon = "translate",
             scope = "reader",
@@ -312,7 +312,7 @@ function Menu.hookPanel(self)
         }
         return list
     end
-    Panel._s2t_hooked = true
+    Panel._translate_hooked = true
     return true
 end
 

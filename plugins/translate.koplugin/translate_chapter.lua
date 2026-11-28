@@ -7,7 +7,7 @@ layout; the conversion loop itself stays in main.lua because it orchestrates
 translation, caches and progress.
 ]]--
 
-local Fs = require("s2t_fsutil")
+local Fs = require("translate_fsutil")
 
 local Chapter = {}
 local MODEFILE = ".applied_mode"

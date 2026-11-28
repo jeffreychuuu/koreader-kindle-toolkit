@@ -14,13 +14,13 @@ local CACHE = DataStorage:getDataDir() .. "/.moon/cache"
 local MARKER = ".typography"
 local MODEFILE = ".applied_mode"
 
-local Trans = require("s2t_edge")
-local Cfg = require("s2t_config")
-local Conv = require("s2t_convert")
-local Cache = require("s2t_cache")
-local Fs = require("s2t_fsutil")
-local Html = require("s2t_html")
-local Epub = require("s2t_epub")
+local Trans = require("translate_edge")
+local Cfg = require("translate_config")
+local Conv = require("translate_convert")
+local Cache = require("translate_cache")
+local Fs = require("translate_fsutil")
+local Html = require("translate_html")
+local Epub = require("translate_epub")
 
 local function getArchiver()
     return Epub.archiver()
@@ -29,10 +29,10 @@ end
 local function isEpubPath(p)
     return Epub.isEpub(p)
 end
-local Chapter = require("s2t_chapter")
-local Jobs = require("s2t_jobs")
-local Dbg = require("s2t_dbg")
-local Menu = require("s2t_menu")
+local Chapter = require("translate_chapter")
+local Jobs = require("translate_jobs")
+local Dbg = require("translate_dbg")
+local Menu = require("translate_menu")
 
 local LANGS = Cfg.LANGS
 local LANG_NAME = Cfg.LANG_NAME
@@ -59,7 +59,7 @@ local function dbg(fmt, ...)
 end
 
 local Qimao = WidgetContainer:extend{
-    name = "s2t",
+    name = "translate",
     is_doc_only = false,
 }
 
@@ -186,22 +186,22 @@ function Qimao:autoPrepareEpub(file, cfg)
     dbg("autoPrepareEpub ctmode=%s stamp=%s lang=%s s2t=%s", tostring(done), tostring(stamp),
         tostring(cfg.lang), tostring(cfg.s2t))
     if done == stamp then
-        logger.info("s2t: epub already converted, skip", file)
+        logger.info("translate: epub already converted, skip", file)
         return
     end
     if self:alreadyTargetLang("epub", file, cfg) then
-        logger.info("s2t: already target language, skip", file)
+        logger.info("translate: already target language, skip", file)
         writeNum(P.ctmode, stamp)
         return
     end
     local sample = self:epubSample(file)
-    logger.info("s2t: epub sample", tostring(sample and #sample or 0))
+    logger.info("translate: epub sample", tostring(sample and #sample or 0))
     if sample and self:textMatchesTarget(sample, tonumber(cfg.s2t) or 0) then
         writeNum(P.ctmode, stamp)
-        logger.info("s2t: epub already target script, skip", file)
+        logger.info("translate: epub already target script, skip", file)
         return
     end
-    logger.info("s2t: auto epub", file)
+    logger.info("translate: auto epub", file)
     -- 不論離線或 Edge，都等閱讀介面就緒後開進度視窗
     local key = pathKey(file)
     if Jobs.isStarting(key) then return end
@@ -368,7 +368,7 @@ function Qimao:syncMoonTitle(path, title)
         local done, err = DB.exec("UPDATE books SET title=? WHERE source_id='local' AND path=?", title, path)
         local rows = DB.query("SELECT title FROM books WHERE source_id='local' AND path=?", path)
         local cur = rows and rows[1] and (rows[1].title or rows[1][1])
-        logger.info("s2t: title sync(moon db)", tostring(done), tostring(cur))
+        logger.info("translate: title sync(moon db)", tostring(done), tostring(cur))
         if done and cur == title then return true end
     end
     -- 退回獨立連線
@@ -384,7 +384,7 @@ function Qimao:syncMoonTitle(path, title)
         st:close()
     end)
     pcall(function() conn:close() end)
-    logger.info("s2t: title sync(sqlite)", tostring(ok2))
+    logger.info("translate: title sync(sqlite)", tostring(ok2))
     return ok2
 end
 
@@ -489,7 +489,7 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
                     local out_html, _n, err = self:translateHtmlSync(
                         html, target, dir .. "/tr-" .. target .. ".jsonl")
                     if not out_html then
-                        logger.warn("s2t: translate chapter failed", files[i], tostring(err))
+                        logger.warn("translate: translate chapter failed", files[i], tostring(err))
                     else
                         html = out_html
                     end
@@ -629,7 +629,7 @@ function Qimao:cleanBookNow()
     end
     if okJ and type(Job) == "table" then
         Job.run(function() return { n = run() } end, {
-            name = "s2t.clean",
+            name = "translate.clean",
             kind = "heavy",
             on_done = function(res) done(res and res.n or 0) end,
             on_failed = function(err) done(nil, err) end,
@@ -653,7 +653,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     -- 目標語言等於原書語言：直接用 .orig 還原，不必（也不必用 Edge 譯回去）
     local orig_lang = self:epubLanguage(orig)
     if orig_lang and target ~= "" and Trans.sameLanguage(target, orig_lang) then
-        logger.info("s2t: target equals original language, restoring", orig_lang)
+        logger.info("translate: target equals original language, restoring", orig_lang)
         if lfs.attributes(orig, "mode") == "file" and copyFile(orig, path) then
             writeNum(P.ctmode, stamp)
             self:setAppliedLang("epub", path, target)
@@ -666,7 +666,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     if orig_lang and Trans.isScriptTarget(target) and Trans.isChineseLang(orig_lang)
         and lfs.attributes(orig, "mode") == "file"
         and not self:epubChineseContent(path) then
-        logger.info("s2t: content is not chinese, restore original before script conversion", orig_lang)
+        logger.info("translate: content is not chinese, restore original before script conversion", orig_lang)
         copyFile(orig, path)
     end
 
@@ -693,7 +693,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                 if f then val = tonumber(f:read("*a") or ""); f:close() end
                 if val == sibling_stamp then
                     derived_source = file
-                    logger.info("s2t: deriving from", sibling, "cache", file)
+                    logger.info("translate: deriving from", sibling, "cache", file)
                     break
                 end
             end
@@ -721,7 +721,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         and (tonumber(cfg.clean) or 0) == 0 then
         local sample = self:epubSample(path)
         if sample and self:textMatchesTarget(sample, mode) then
-            logger.info("s2t: content already target script", tostring(target))
+            logger.info("translate: content already target script", tostring(target))
             writeNum(P.ctmode, stamp)
             self:setAppliedLang("epub", path, target)
             return 0, ""
@@ -737,7 +737,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         cache = (mode == 1) and P.s2t or P.t2s
         cache_stamp = (mode == 1) and P.s2t_stamp or P.t2s_stamp
     end
-    logger.info("s2t: convert epub start", tostring(mode), tostring(stamp), "bidir=" .. tostring(bidir),
+    logger.info("translate: convert epub start", tostring(mode), tostring(stamp), "bidir=" .. tostring(bidir),
         "target=" .. tostring(target), "online=" .. tostring(online))
     -- 同一個目標語言可能有多份成品：離線的 book.s2t/t2s 與 Edge 的 book.tr-<lang>。
     -- 兩者都合用，先找任何一份 stamp 相符的直接複製，免卻重做。
@@ -754,9 +754,9 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         local file, stamp_file = pair[1], pair[2]
         if file and lfs.attributes(file, "mode") == "file" then
             local val = readNum(stamp_file)
-            logger.info("s2t: cache check", tostring(mode), tostring(stamp), tostring(val), file)
+            logger.info("translate: cache check", tostring(mode), tostring(stamp), tostring(val), file)
             if val == stamp and copyFile(file, path) then
-                logger.info("s2t: cache hit", file)
+                logger.info("translate: cache hit", file)
                 writeNum(P.ctmode, stamp)
                 self:setAppliedLang("epub", path, target)
                 return 0, ""
@@ -856,10 +856,10 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                 if drop then os.remove(P.dir .. "/" .. entry) end
             end
         end
-        logger.info("s2t: other language copies removed", target)
+        logger.info("translate: other language copies removed", target)
     end
     if failed_total > 0 then
-        logger.warn("s2t: book translated with gaps", tostring(failed_total))
+        logger.warn("translate: book translated with gaps", tostring(failed_total))
         UIManager:show(Notification:new{
             text = T(_("有 %1 段未能翻譯，可稍後清除快取重試。"), tostring(failed_total)),
             timeout = 5,
@@ -1299,7 +1299,7 @@ function Qimao:alreadyTargetLang(kind, path, cfg)
     local applied = self:appliedLang(kind, path)
     if applied ~= "" then
         local same = applied == target
-        logger.info("s2t: applied language", applied, "target", target, same and "same" or "differs")
+        logger.info("translate: applied language", applied, "target", target, same and "same" or "differs")
         return same
     end
 
@@ -1313,7 +1313,7 @@ function Qimao:alreadyTargetLang(kind, path, cfg)
         end
         local same = sample ~= nil and self:textMatchesTarget(sample, mode)
         if same then
-            logger.info("s2t: content already target script", tostring(target))
+            logger.info("translate: content already target script", tostring(target))
         end
         return same
     end
@@ -1321,7 +1321,7 @@ function Qimao:alreadyTargetLang(kind, path, cfg)
     local src = (kind == "epub") and self:bookLanguage(path) or self:sessionBookLanguage()
     local same = Trans.sameLanguage(target, src)
     if same then
-        logger.info("s2t: language already matches target", tostring(target), tostring(src))
+        logger.info("translate: language already matches target", tostring(target), tostring(src))
     end
     return same
 end
@@ -1342,7 +1342,7 @@ end
 -- 章節書是否仍有工作：設定變了，或有新章節（idx 大於已處理的最大值）
 function Qimao:dirNeedsWork(dir, cfg)
     local work = Chapter.needsWork(self, dir, cfg)
-    if not work then logger.info("s2t: no new chapters, skip", dir) end
+    if not work then logger.info("translate: no new chapters, skip", dir) end
     return work
 end
 
@@ -1370,7 +1370,7 @@ function Qimao:autoConvertDir(dir, cfg)
                 end
             end
             writeMarker(dir .. "/" .. MODEFILE, stamp, maxidx)
-            logger.info("s2t: already target script, skip", dir)
+            logger.info("translate: already target script, skip", dir)
             return 0
         end
     end
@@ -1454,14 +1454,14 @@ function Qimao:init()
     self.ui.menu:registerToMainMenu(self)
     local okp, hooked = pcall(self.hookPanel, self)
     if not okp or not hooked then
-        logger.warn("s2t: panel hook skipped", hooked)
+        logger.warn("translate: panel hook skipped", hooked)
     end
     pcall(self.startAutoWatch, self)
     local ok, installed = pcall(self.installHooks, self)
     if not ok or not installed then
-        logger.warn("s2t: hooks not installed", installed)
+        logger.warn("translate: hooks not installed", installed)
     else
-        logger.info("s2t: hooks installed")
+        logger.info("translate: hooks installed")
     end
 end
 

@@ -8,8 +8,8 @@ Functions that need plugin state (language caches, work directory) take the
 plugin instance as `ctx`.
 ]]--
 
-local Fs = require("s2t_fsutil")
-local Html = require("s2t_html")
+local Fs = require("translate_fsutil")
+local Html = require("translate_html")
 
 local E = {}
 

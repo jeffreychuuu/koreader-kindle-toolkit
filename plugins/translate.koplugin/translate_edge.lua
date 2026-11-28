@@ -1,5 +1,5 @@
 --[[--
-Edge translation for s2t.koplugin.
+Edge translation for translate.koplugin.
 
 Turns an HTML chapter/EPUB entry into the target language by replacing each
 text node with its translation. No bilingual output: the original text is
