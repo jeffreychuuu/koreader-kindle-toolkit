@@ -2003,7 +2003,10 @@ function Qimao:confirmOnline(cfg, path, on_choice)
     if self._declined[path] or self._asking[path] then return end
     self._asking[path] = true
     logger.info("s2t: asking for online confirm", path)
-    UIManager:show(ConfirmBox:new{
+    local box
+    box = ConfirmBox:new{
+        -- 必須揀「背景翻譯」或「取消」才會關閉；點空白處不再關掉
+        dismissable = false,
         text = _("本書需要使用 Edge 線上翻譯，必須聯網，一本書可能需要數分鐘。\n\n是否在背景進行？"),
         ok_text = _("背景翻譯"),
         cancel_text = _("取消"),
@@ -2016,7 +2019,14 @@ function Qimao:confirmOnline(cfg, path, on_choice)
             self._asking[path] = nil
             self._declined[path] = true
         end,
-    })
+    }
+    -- 若被其他原因關掉（例如切換文件），下次 tick 可以再問
+    local orig_close = box.onCloseWidget
+    box.onCloseWidget = function(self_)
+        self._asking[path] = nil
+        if orig_close then return orig_close(self_) end
+    end
+    UIManager:show(box)
 end
 
 -- 手動轉換：需要 Edge 就先問
