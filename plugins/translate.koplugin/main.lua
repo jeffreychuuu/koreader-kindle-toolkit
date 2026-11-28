@@ -1993,18 +1993,18 @@ function Qimao:addToMainMenu(menu_items)
         dbg("refresh_after_lang ok=%s err=%s", tostring(ok), tostring(err))
     end
     local base_items = {
-        {
-            text = _("自動翻譯"),
-            checked_func = function() return isOn("auto") end,
-            callback = function()
-                setToggle("auto", _("已開啟自動翻譯。"), _("已關閉自動翻譯。"))
-            end,
-        },
         convert_item,
         restore_item,
         {
             text = _("翻譯設定"),
             sub_item_table = {
+                {
+                    text = _("自動翻譯"),
+                    checked_func = function() return isOn("auto") end,
+                    callback = function()
+                        setToggle("auto", _("已開啟自動翻譯。"), _("已關閉自動翻譯。"))
+                    end,
+                },
                 {
                     text_func = function()
                         local cur = self:targetLang()
