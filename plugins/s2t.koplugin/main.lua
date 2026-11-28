@@ -1301,8 +1301,50 @@ function Qimao:addToMainMenu(menu_items)
     }
 end
 
+-- 把「簡繁轉換」放進月讀的閱讀快捷面板（沿用月讀內建的 translate 圖示）
+function Qimao:hookPanel()
+    local ok, Panel = pcall(require, "features.ime.panel")
+    if not ok or type(Panel) ~= "table" or type(Panel.actions) ~= "function" then return false end
+    if Panel._s2t_hooked then return true end
+    local orig = Panel.actions
+    local plugin = self
+    Panel.actions = function()
+        local list = orig()
+        list[#list + 1] = {
+            id = "s2t_switch",
+            title = _("簡繁轉換"),
+            icon = "translate",
+            scope = "reader",
+            active = function() return (tonumber(plugin:readCfg().s2t) or 0) ~= 0 end,
+            run = function(ctx)
+                local c = plugin:readCfg()
+                c.s2t = (tonumber(c.s2t) == 1) and 2 or 1
+                plugin:writeCfg(c)
+                local epub = plugin:currentEpub()
+                local dir = (not epub) and plugin:currentDir() or nil
+                if epub or dir then
+                    plugin:runMoonJob(epub and "epub" or "dir", epub or dir, c)
+                else
+                    UIManager:show(InfoMessage:new{
+                        text = T(_("已切換為%1，請先開啟一本書。"),
+                            c.s2t == 1 and _("簡轉繁") or _("繁轉簡")),
+                        timeout = 3,
+                    })
+                end
+            end,
+        }
+        return list
+    end
+    Panel._s2t_hooked = true
+    return true
+end
+
 function Qimao:init()
     self.ui.menu:registerToMainMenu(self)
+    local okp, hooked = pcall(self.hookPanel, self)
+    if not okp or not hooked then
+        logger.warn("s2t: panel hook skipped", hooked)
+    end
     local ok, installed = pcall(self.installHooks, self)
     if not ok or not installed then
         logger.warn("s2t: hooks not installed", installed)
