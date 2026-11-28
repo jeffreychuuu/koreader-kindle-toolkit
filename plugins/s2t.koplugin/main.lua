@@ -498,7 +498,10 @@ end
 -- 轉換後即時重載目前文件（否則要退出再入書才見到效果）
 function Qimao:reloadCurrent()
     local ok = pcall(function()
-        if self.ui and self.ui.reloadDocument then
+        local reader = require("apps/reader/readerui").instance
+        if reader and reader.reloadDocument then
+            reader:reloadDocument(nil, true)
+        elseif self.ui and self.ui.reloadDocument then
             self.ui:reloadDocument(nil, true)
         end
     end)
@@ -1411,7 +1414,11 @@ function Qimao:startAutoWatch()
 
             local cdir = self:currentChapterDir()
             if cdir then
-                self:autoConvertDir(cdir, cfg)
+                local n = self:autoConvertDir(cdir, cfg)
+                if n and n > 0 then
+                    -- 目前這一章已經載入畫面，轉完要重載才見到效果
+                    self:reloadCurrent()
+                end
             elseif f:find("/.moon/cache/", 1, true) and f:match("%d+%.html$") then
                 self:autoPrepare(f)
             end
