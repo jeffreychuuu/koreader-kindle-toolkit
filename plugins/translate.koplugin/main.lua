@@ -1215,13 +1215,6 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     local stamp = self:stampOf(cfg)
     local bidir = tonumber(cfg.bidir) == 1
 
-    -- 書本語言同目標相同：唔需要做任何事
-    if target ~= "" and Trans.sameLanguage(target, self:bookLanguage(path)) then
-        logger.info("s2t: convert skipped, already target language")
-        writeNum(P.ctmode, stamp)
-        return 0, ""
-    end
-
     -- 標籤已指明為目標字形，無需再改（標點／排版另計）
     local src_script = self:sourceScript(path)
     if not online and target ~= "" and src_script
@@ -2213,11 +2206,29 @@ function Qimao:sessionBookLanguage()
     return nil
 end
 
--- 書本語言是否已等於目標語言（任何語言都適用）
+-- 書本是否已等於目標語言。
+-- 繁／簡不可信 metadata（轉換後 OPF 仍是舊的 dc:language），要看現在的內容；
+-- 其他語言沒有可靠偵測方法，才用 metadata 比對。
 function Qimao:alreadyTargetLang(kind, path, cfg)
     cfg = cfg or self:readCfg()
     local target = self:targetLang(cfg)
     if target == "" then return false end
+
+    if Trans.isScriptTarget(target) then
+        local mode = (target == "zh-Hant") and 1 or 2
+        local sample
+        if kind == "epub" then
+            sample = self:epubSample(path)
+        else
+            sample = self:chapterSample(path)
+        end
+        local same = sample ~= nil and self:textMatchesTarget(sample, mode)
+        if same then
+            logger.info("s2t: content already target script", tostring(target))
+        end
+        return same
+    end
+
     local src = (kind == "epub") and self:bookLanguage(path) or self:sessionBookLanguage()
     local same = Trans.sameLanguage(target, src)
     if same then
