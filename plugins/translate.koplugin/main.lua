@@ -1707,152 +1707,168 @@ function Qimao:addToMainMenu(menu_items)
     }
 
 
-    menu_items.s2t = {
-        text = _("翻譯"),
-        sub_item_table = {
-            {
-                text = _("自動轉換（開書／切章時）"),
-                checked_func = function() return isOn("auto") end,
-                callback = function()
-                    setToggle("auto", _("已開啟自動轉換。"), _("已關閉自動轉換。"))
-                end,
-            },
-            convert_item,
-            restore_item,
-            {
-                text_func = function()
-                    local cur = self:targetLang()
-                    return cur == "" and _("目標語言：原文")
-                        or T(_("目標語言：%1"), LANG_NAME[cur] or cur)
-                end,
-                sub_item_table_func = function()
-                    local items = {
-                        {
-                            text = _("原文（不轉換）"), radio = true,
-                            checked_func = function() return self:targetLang() == "" end,
-                            callback = function()
-                                self:setLang("")
-                                UIManager:show(InfoMessage:new{ text = _("已設為原文。"), timeout = 2 })
-                            end,
-                        },
+    -- 標點與排版設定只適用於中文目標，其他語言不顯示
+    local base_items = {
+        {
+            text = _("自動轉換（開書／切章時）"),
+            checked_func = function() return isOn("auto") end,
+            callback = function()
+                setToggle("auto", _("已開啟自動轉換。"), _("已關閉自動轉換。"))
+            end,
+        },
+        {
+            text = _("強制用 Edge 翻譯（忽略書本標明的語言）"),
+            checked_func = function() return isOn("force_online") end,
+            callback = function()
+                setToggle("force_online",
+                    _("已強制用 Edge 翻譯。"),
+                    _("已改回依書本語言判斷。"))
+            end,
+        },
+        convert_item,
+        restore_item,
+        {
+            text_func = function()
+                local cur = self:targetLang()
+                return cur == "" and _("目標語言：原文")
+                    or T(_("目標語言：%1"), LANG_NAME[cur] or cur)
+            end,
+            sub_item_table_func = function()
+                local items = {
+                    {
+                        text = _("原文（不轉換）"), radio = true,
+                        checked_func = function() return self:targetLang() == "" end,
+                        callback = function()
+                            self:setLang("")
+                            UIManager:show(InfoMessage:new{ text = _("已設為原文。"), timeout = 2 })
+                        end,
+                    },
+                }
+                for _i, item in ipairs(LANGS) do
+                    items[#items + 1] = {
+                        text = item.name, radio = true,
+                        checked_func = function() return self:targetLang() == item.code end,
+                        callback = function()
+                            self:setLang(item.code)
+                            UIManager:show(InfoMessage:new{
+                                text = T(_("目標語言：%1"), item.name), timeout = 2,
+                            })
+                        end,
                     }
-                    for _i, item in ipairs(LANGS) do
-                        items[#items + 1] = {
-                            text = item.name, radio = true,
-                            checked_func = function() return self:targetLang() == item.code end,
-                            callback = function()
-                                self:setLang(item.code)
-                                UIManager:show(InfoMessage:new{
-                                    text = T(_("目標語言：%1"), item.name), timeout = 2,
-                                })
-                            end,
-                        }
-                    end
-                    return items
-                end,
-            },
-            {
-                text = _("強制用 Edge 翻譯（忽略書本標明的語言）"),
-                checked_func = function() return isOn("force_online") end,
-                callback = function()
-                    setToggle("force_online",
-                        _("已強制用 Edge 翻譯。"),
-                        _("已改回依書本語言判斷。"))
-                end,
-            },
-            {
-                text = _("Edge 翻譯前詢問（可選擇背景進行）"),
-                checked_func = function() return isOn("confirm_online") end,
-                callback = function()
-                    setToggle("confirm_online",
-                        _("已開啟詢問。"),
-                        _("已關閉詢問，需要 Edge 時直接背景翻譯。"))
-                end,
-            },
-            {
-                text = _("標點設定"),
-                sub_item_table = {
-                    {
-                        text = _("轉換標點（引號、省略號、破折號）"),
-                        checked_func = function() return isOn("quotes") end,
-                        callback = function()
-                            setToggle("quotes", _("已開啟標點轉換。"), _("已關閉標點轉換。"))
-                        end,
-                    },
-                    {
-                        text = _("半形標點轉全形（中文旁邊）"),
-                        checked_func = function() return isOn("halfwidth") end,
-                        callback = function()
-                            setToggle("halfwidth", _("已開啟半形轉全形。"), _("已關閉半形轉全形。"))
-                        end,
-                    },
+                end
+                return items
+            end,
+        },
+        {
+            text = _("Edge 翻譯前詢問（可選擇背景進行）"),
+            checked_func = function() return isOn("confirm_online") end,
+            callback = function()
+                setToggle("confirm_online",
+                    _("已開啟詢問。"),
+                    _("已關閉詢問，需要 Edge 時直接背景翻譯。"))
+            end,
+        },
+        {
+            _chinese_only = true,
+            text = _("標點設定"),
+            sub_item_table = {
+                {
+                    text = _("轉換標點（引號、省略號、破折號）"),
+                    checked_func = function() return isOn("quotes") end,
+                    callback = function()
+                        setToggle("quotes", _("已開啟標點轉換。"), _("已關閉標點轉換。"))
+                    end,
                 },
-            },
-            {
-                text = _("排版設定"),
-                sub_item_table = {
-                    {
-                        text = _("清理源頭樣式（重新排版）"),
-                        checked_func = function() return isOn("clean") end,
-                        callback = function()
-                            setToggle("clean", _("已開啟樣式清理。"), _("已關閉樣式清理。"))
-                        end,
-                    },
+                {
+                    text = _("半形標點轉全形（中文旁邊）"),
+                    checked_func = function() return isOn("halfwidth") end,
+                    callback = function()
+                        setToggle("halfwidth", _("已開啟半形轉全形。"), _("已關閉半形轉全形。"))
+                    end,
                 },
-            },
-            {
-                text = _("保留設定"),
-                sub_item_table = {
-                    {
-                        text = _("保留原文備份"),
-                        checked_func = function() return isOn("keep_orig") end,
-                        callback = function()
-                            setToggle("keep_orig", _("已保留 .orig 備份。"), _("日後不再保留備份。"))
-                        end,
-                    },
-                    {
-                        text = _("保留語言快取（切換目標語言時即時套用）"),
-                        checked_func = function() return isOn("bidir") end,
-                        callback = function()
-                            setToggle("bidir",
-                                _("已保留語言快取（每種語言多佔一份空間）。"),
-                                _("已關閉語言快取（切換目標語言需重新翻譯）。"))
-                        end,
-                    },
-                },
-            },
-            {
-                text = _("清除"),
-                sub_item_table_func = function()
-                    local items = {
-                        {
-                            text = _("清除原文備份"),
-                            callback = function() self:clearOrig() end,
-                        },
-                        {
-                            text = _("清除全部翻譯快取"),
-                            callback = function() self:clearAllTr() end,
-                        },
-                    }
-                    for _i, lang in ipairs(self:listCaches()) do
-                        items[#items + 1] = {
-                            text = T(_("清除 %1 快取"), LANG_NAME[lang] or lang),
-                            callback = function() self:clearLang(lang) end,
-                        }
-                    end
-                    return items
-                end,
-            },
-            {
-                text = _("說明"),
-                callback = function()
-                    UIManager:show(InfoMessage:new{
-                        text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
-                        timeout = 8,
-                    })
-                end,
             },
         },
+        {
+            _chinese_only = true,
+            text = _("排版設定"),
+            sub_item_table = {
+                {
+                    text = _("清理源頭樣式（重新排版）"),
+                    checked_func = function() return isOn("clean") end,
+                    callback = function()
+                        setToggle("clean", _("已開啟樣式清理。"), _("已關閉樣式清理。"))
+                    end,
+                },
+            },
+        },
+        {
+            text = _("保留設定"),
+            sub_item_table = {
+                {
+                    text = _("保留原文備份"),
+                    checked_func = function() return isOn("keep_orig") end,
+                    callback = function()
+                        setToggle("keep_orig", _("已保留 .orig 備份。"), _("日後不再保留備份。"))
+                    end,
+                },
+                {
+                    text = _("保留語言快取（切換目標語言時即時套用）"),
+                    checked_func = function() return isOn("bidir") end,
+                    callback = function()
+                        setToggle("bidir",
+                            _("已保留語言快取（每種語言多佔一份空間）。"),
+                            _("已關閉語言快取（切換目標語言需重新翻譯）。"))
+                    end,
+                },
+            },
+        },
+        {
+            text = _("清除"),
+            sub_item_table_func = function()
+                local items = {
+                    {
+                        text = _("清除原文備份"),
+                        callback = function() self:clearOrig() end,
+                    },
+                    {
+                        text = _("清除全部翻譯快取"),
+                        callback = function() self:clearAllTr() end,
+                    },
+                }
+                for _i, lang in ipairs(self:listCaches()) do
+                    items[#items + 1] = {
+                        text = T(_("清除 %1 快取"), LANG_NAME[lang] or lang),
+                        callback = function() self:clearLang(lang) end,
+                    }
+                end
+                return items
+            end,
+        },
+        {
+            text = _("說明"),
+            callback = function()
+                UIManager:show(InfoMessage:new{
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 時會先詢問，選擇「背景翻譯」即於背景進行，期間可繼續閱讀。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    timeout = 8,
+                })
+            end,
+        },
+    }
+
+    local function build_items()
+        local chinese_target = Trans.targetScript(self:targetLang()) ~= nil
+        local out = {}
+        for _i, item in ipairs(base_items) do
+            if not item._chinese_only or chinese_target then
+                out[#out + 1] = item
+            end
+        end
+        return out
+    end
+
+    menu_items.s2t = {
+        text = _("翻譯"),
+        sub_item_table_func = build_items,
     }
 end
 
