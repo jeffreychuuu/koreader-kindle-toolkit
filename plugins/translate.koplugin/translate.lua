@@ -57,7 +57,7 @@ function M.isChineseLang(lang)
     return type(lang) == "string" and lang:lower():match("^zh") ~= nil
 end
 
--- 由 BCP-47 標籤判斷簡/繁；淨 "zh" 唔知，回 nil（交俾抽樣）
+-- 由 BCP-47 標籤判斷簡／繁；單獨的 "zh" 無法判斷，回傳 nil（交由抽樣）
 function M.scriptFromLang(lang)
     if type(lang) ~= "string" then return nil end
     local l = lang:lower()
@@ -76,7 +76,7 @@ function M.targetScript(target)
     return nil
 end
 
--- 中文書 + 中文目標 = 離線；其餘 = Edge
+-- 中文書配中文目標 = 離線；其餘 = Edge
 function M.shouldTranslate(target, source_is_chinese)
     if not target or target == "" then return false end
     if M.isScriptTarget(target) and source_is_chinese then return false end

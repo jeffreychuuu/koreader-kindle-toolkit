@@ -459,7 +459,7 @@ function Qimao:autoPrepareEpub(file, cfg)
     if self:needsOnline("epub", file, cfg) and tonumber(cfg.confirm_online) == 1
         and not (self._confirmed and self._confirmed[file]) then
         local plugin = self
-        -- 開書途中唔可以彈窗，等畫面穩定先問
+        -- 開啟書籍時不宜彈出對話框，待畫面穩定後再詢問
         UIManager:scheduleIn(2, function()
             plugin:confirmOnline(cfg, file, function()
                 plugin._confirmed = plugin._confirmed or {}
@@ -546,7 +546,7 @@ function Qimao:trPaths(dir, target)
     return book, book .. ".stamp"
 end
 
--- 一段 HTML 有冇足夠中文字（用 OpenCC 詞表判斷）
+-- 判斷一段 HTML 是否含有足夠的中文字（用 OpenCC 詞表）
 function Qimao:htmlIsChinese(html)
     if type(html) ~= "string" then return false end
     local sample = html:sub(1, 4000)
@@ -555,7 +555,7 @@ function Qimao:htmlIsChinese(html)
     return (sc + tc) > 10
 end
 
--- 同步翻譯一段 HTML：cache 命中就唔打 API
+-- 同步翻譯一段 HTML：快取命中時不呼叫 API
 function Qimao:translateHtmlSync(html, target, cache_file)
     local texts = Trans.texts(html)
     if #texts == 0 then return html, 0 end
@@ -583,7 +583,7 @@ function Qimao:isOnlineTarget(target, chinese, cfg)
     return Trans.shouldTranslate(target, chinese)
 end
 
--- 語言判斷：書本標明（dc:language / doc_props）優先，冇標明才抽樣
+-- 語言判斷：以書本標明的語言（dc:language / doc_props）優先，未標明時才抽樣
 function Qimao:isChineseLang(lang)
     return Trans.isChineseLang(lang)
 end
@@ -1044,7 +1044,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         return nil, ""
     end
 
-    -- 目標語言：書本標明嘅語言優先，冇標明才抽樣
+    -- 目標語言：以書本標明的語言優先，未標明時才抽樣
     local online = false
     if target ~= "" then
         online = self:isOnlineTarget(target, (self:bookIsChinese(path)), cfg)
@@ -1053,7 +1053,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     local stamp = self:stampOf(cfg)
     local bidir = tonumber(cfg.bidir) == 1
 
-    -- 標籤已經講明係目標字形，就唔使再改（標點／排版另計）
+    -- 標籤已指明為目標字形，無需再改（標點／排版另計）
     local src_script = self:sourceScript(path)
     if not online and target ~= "" and src_script
         and src_script == Trans.targetScript(target)
@@ -1465,7 +1465,7 @@ end
 -- ── 選單 ────────────────────────────────────────────────
 -- ── 清除 ────────────────────────────────────────────────
 
--- 列出本書現存嘅語言快取（EPUB 睇 book.tr-*，章節睇 tr-*.jsonl）
+-- 列出本書現存的語言快取（EPUB 看 book.tr-*，章節看 tr-*.jsonl）
 function Qimao:listCaches()
     local found, seen = {}, {}
     local function add(lang)
@@ -1761,7 +1761,7 @@ function Qimao:addToMainMenu(menu_items)
                 end,
             },
             {
-                text = _("Edge 翻譯前詢問（可揀背景進行）"),
+                text = _("Edge 翻譯前詢問（可選擇背景進行）"),
                 checked_func = function() return isOn("confirm_online") end,
                 callback = function()
                     setToggle("confirm_online",
@@ -1847,7 +1847,7 @@ function Qimao:addToMainMenu(menu_items)
                 text = _("說明"),
                 callback = function()
                     UIManager:show(InfoMessage:new{
-                        text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明嘅語言有誤，可開「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                        text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                         timeout = 8,
                     })
                 end,
@@ -1916,7 +1916,7 @@ function Qimao:currentChapterDir()
     return nil
 end
 
--- 今次會唔會打 Edge
+-- 本次是否會呼叫 Edge
 function Qimao:needsOnline(kind, path, cfg)
     cfg = cfg or self:readCfg()
     local target = self:targetLang(cfg)
@@ -1930,7 +1930,7 @@ function Qimao:needsOnline(kind, path, cfg)
     return self:isOnlineTarget(target, chinese, cfg)
 end
 
--- 用 Edge 前問一次：話俾 user 知要聯網、要時間，可以揀背景進行
+-- 使用 Edge 前詢問一次：說明需要聯網及所需時間，可選擇背景進行
 function Qimao:confirmOnline(cfg, path, on_ok)
     if tonumber(cfg.confirm_online) ~= 1 then return on_ok() end
     self._declined = self._declined or {}
@@ -1938,7 +1938,7 @@ function Qimao:confirmOnline(cfg, path, on_ok)
     if self._declined[path] or self._asking[path] then return end
     self._asking[path] = true
     UIManager:show(ConfirmBox:new{
-        text = _("呢本書要用 Edge 線上翻譯，需要聯網，一本書可能要幾分鐘。\n\n要而家喺背景開始嗎？"),
+        text = _("本書需要使用 Edge 線上翻譯，必須聯網，一本書可能需要數分鐘。\n\n是否立即在背景開始？"),
         ok_text = _("背景翻譯"),
         cancel_text = _("取消"),
         ok_callback = function()
@@ -1992,7 +1992,7 @@ function Qimao:autoConvertDir(dir, cfg)
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
     }
     local function launch_online()
-        -- 翻譯要聯網，唔可以喺 UI tick 度做，交俾 worker
+        -- 翻譯需要聯網，不可在 UI tick 中執行，交由 worker 處理
         if self._tr_busy == dir then return end
         self._tr_busy = dir
         local okJ, Job = pcall(require, "workers.job")
