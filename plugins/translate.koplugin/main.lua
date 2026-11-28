@@ -1993,26 +1993,37 @@ function Qimao:addToMainMenu(menu_items)
             -- 並自動展開「翻譯」，令清單按新語言重新組裝
             if inst.closeMenu then inst:closeMenu() end
             local plugin = self
+            dbg("inst name=%s cur_tab=%s has_table=%s has_stack=%s",
+                tostring(inst.name), tostring(inst.cur_tab),
+                tostring(inst.item_table ~= nil), tostring(inst.item_table_stack ~= nil))
             UIManager:scheduleIn(0.35, function()
-                pcall(function()
+                local ok1, err1 = pcall(function()
                     local reader_menu = plugin.ui and plugin.ui.menu
+                    dbg("reopen step1 reader_menu=%s", tostring(reader_menu ~= nil))
                     if not reader_menu then return end
                     reader_menu:onShowMenu()
                     UIManager:scheduleIn(0.25, function()
-                        pcall(function()
+                        local ok2, err2 = pcall(function()
                             local container = reader_menu.menu_container
                             local menu = container and container[1]
+                            dbg("reopen step2 container=%s menu=%s items=%s",
+                                tostring(container ~= nil), tostring(menu ~= nil),
+                                tostring(menu and menu.item_table and #menu.item_table or -1))
                             if not menu or not menu.item_table then return end
                             for _i, item in ipairs(menu.item_table) do
-                                if type(item.text) == "string" and item.text == _("翻譯") then
+                                local label = type(item.text) == "string" and item.text or nil
+                                if label == _("翻譯") then
+                                    dbg("reopen step3 found 翻譯, expanding")
                                     menu:onMenuSelect(item)
-                                    dbg("reopened menu at 翻譯")
-                                    break
+                                    return
                                 end
                             end
+                            dbg("reopen step3 翻譯 not found in item_table")
                         end)
+                        if not ok2 then dbg("reopen step2 error: %s", tostring(err2)) end
                     end)
                 end)
+                if not ok1 then dbg("reopen step1 error: %s", tostring(err1)) end
             end)
         end)
         dbg("refresh_after_lang ok=%s err=%s", tostring(ok), tostring(err))
