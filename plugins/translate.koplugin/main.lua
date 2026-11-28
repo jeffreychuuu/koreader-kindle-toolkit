@@ -2047,15 +2047,40 @@ function Qimao:addToMainMenu(menu_items)
             },
         },
         {
-            text = _("翻譯時一併重新排版（清理源頭樣式）"),
-            checked_func = function() return isOn("clean") end,
-            callback = function()
-                setToggle("clean", _("翻譯時會一併重新排版。"), _("翻譯時保留原書樣式。"))
-            end,
+            text = _("排版設定"),
+            sub_item_table = {
+                {
+                    text = _("翻譯時一併重新排版（清理源頭樣式）"),
+                    checked_func = function() return isOn("clean") end,
+                    callback = function()
+                        setToggle("clean", _("翻譯時會一併重新排版。"), _("翻譯時保留原書樣式。"))
+                    end,
+                },
+                {
+                    text = _("重新排版本書（立即）"),
+                    callback = function() self:cleanBookNow() end,
+                },
+            },
         },
         {
-            text = _("重新排版本書（不翻譯）"),
-            callback = function() self:cleanBookNow() end,
+            _chinese_only = true,
+            text = _("標點設定"),
+            sub_item_table = {
+                {
+                    text = _("轉換標點（引號、省略號、破折號）"),
+                    checked_func = function() return isOn("quotes") end,
+                    callback = function()
+                        setToggle("quotes", _("已開啟標點轉換。"), _("已關閉標點轉換。"))
+                    end,
+                },
+                {
+                    text = _("半形標點轉全形（中文旁邊）"),
+                    checked_func = function() return isOn("halfwidth") end,
+                    callback = function()
+                        setToggle("halfwidth", _("已開啟半形轉全形。"), _("已關閉半形轉全形。"))
+                    end,
+                },
+            },
         },
         {
             text = _("保留設定"),

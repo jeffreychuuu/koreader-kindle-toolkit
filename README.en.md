@@ -120,8 +120,9 @@ bidir = 1           # keep one cached copy per language, instant switching
 │   ├ target language ▸    original / Traditional / Simplified / English / 日本語 / …
 │   └ force Edge translation (ignore the book's declared language)
 ├ punctuation ▸            only shown for Chinese targets
-├ clean source styles when translating (checkbox)
-├ re-typeset this book only (no translation)
+├ typography ▸
+│   ├ clean source styles when translating (checkbox)
+│   └ re-typeset this book only (no translation)
 ├ retention ▸
 │   ├ keep .orig backups
 │   └ keep per-language caches
