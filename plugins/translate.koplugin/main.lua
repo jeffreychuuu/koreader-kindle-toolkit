@@ -1977,8 +1977,18 @@ function Qimao:addToMainMenu(menu_items)
 
     -- callback 收到的 inst 不是 TouchMenu（沒有 item_table / closeMenu），
     -- 所以一律透過 ReaderMenu 自己來：關閉 → 找回「翻譯」所在分頁 → 重開 → 展開。
+    -- 一律用當前實例的 ReaderUI（callback 綁住的 self 可能已過期）
+    local function current_reader_menu()
+        local ui = CURRENT and CURRENT.ui
+        if not (ui and ui.menu) then
+            local ok, ReaderUI = pcall(require, "apps/reader/readerui")
+            ui = ok and ReaderUI.instance
+        end
+        return ui and ui.menu
+    end
+
     local function reopen_translate_menu(plugin)
-        local rm = plugin.ui and plugin.ui.menu
+        local rm = current_reader_menu()
         if not rm then return end
         pcall(function() rm:onCloseReaderMenu() end)
         UIManager:scheduleIn(0.4, function()
@@ -2023,9 +2033,13 @@ function Qimao:addToMainMenu(menu_items)
     end
 
     -- 首選：直接用仍然開著的 TouchMenu 後退到「翻譯」層，避免關閉再重開造成畫面閃動
-    local function refresh_translate_menu(plugin)
-        local rm = plugin.ui and plugin.ui.menu
-        local menu = rm and rm.menu_container and rm.menu_container[1]
+    local function refresh_translate_menu(plugin, inst)
+        local rm = current_reader_menu()
+        dbg("refresh: reader_menu=%s", tostring(rm ~= nil))
+        dbg("refresh: inst.menu=%s inst.has_table=%s",
+            tostring(inst and inst.menu ~= nil), tostring(inst and inst.item_table ~= nil))
+        local menu = (inst and inst.menu and inst.menu.item_table_stack and inst.menu)
+            or (rm and rm.menu_container and rm.menu_container[1])
         if not (menu and menu.item_table_stack and menu.backToUpperMenu) then
             dbg("refresh: no live menu, fallback")
             return reopen_translate_menu(plugin)
@@ -2074,9 +2088,9 @@ function Qimao:addToMainMenu(menu_items)
                             {
                                 text = _("原文（不轉換）"), radio = true,
                                 checked_func = function() return self:targetLang() == "" end,
-                                callback = function()
+                                callback = function(inst)
                                     self:setLang("")
-                                    refresh_translate_menu(self)
+                                    refresh_translate_menu(self, inst)
                                 end,
                             },
                         }
@@ -2084,9 +2098,9 @@ function Qimao:addToMainMenu(menu_items)
                             items[#items + 1] = {
                                 text = item.name, radio = true,
                                 checked_func = function() return self:targetLang() == item.code end,
-                                callback = function()
+                                callback = function(inst)
                                     self:setLang(item.code)
-                                    refresh_translate_menu(self)
+                                    refresh_translate_menu(self, inst)
                                 end,
                             }
                         end
