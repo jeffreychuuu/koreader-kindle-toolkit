@@ -2047,6 +2047,10 @@ function Qimao:addToMainMenu(menu_items)
             },
         },
         {
+            text = _("重新排版本書（立即）"),
+            callback = function() self:cleanBookNow() end,
+        },
+        {
             text = _("排版設定"),
             sub_item_table = {
                 {
@@ -2057,10 +2061,6 @@ function Qimao:addToMainMenu(menu_items)
                     end,
                 },
             },
-        },
-        {
-            text = _("重新排版本書（立即）"),
-            callback = function() self:cleanBookNow() end,
         },
         {
             _chinese_only = true,
