@@ -1973,150 +1973,82 @@ function Qimao:addToMainMenu(menu_items)
 
 
     -- 標點設定只適用於中文目標，其他語言不顯示
-    local build_items   -- 前向宣告
 
     -- callback 收到的 inst 不是 TouchMenu（沒有 item_table / closeMenu），
     -- 所以一律透過 ReaderMenu 自己來：關閉 → 找回「翻譯」所在分頁 → 重開 → 展開。
-    -- 一律用當前實例的 ReaderUI（callback 綁住的 self 可能已過期）
-    local function current_reader_menu()
-        local ui = CURRENT and CURRENT.ui
-        if not (ui and ui.menu) then
-            local ok, ReaderUI = pcall(require, "apps/reader/readerui")
-            ui = ok and ReaderUI.instance
-        end
-        return ui and ui.menu
-    end
-
-    local function reopen_translate_menu(plugin)
-        local rm = current_reader_menu()
-        if not rm then return end
-        pcall(function() rm:onCloseReaderMenu() end)
-        UIManager:scheduleIn(0.4, function()
-            local ok, err = pcall(function()
-                local tabs = rm.tab_item_table or {}
-                local target_tab
-                for idx, entry in ipairs(tabs) do
-                    local items = entry and (entry.item or entry)
-                    if type(items) == "table" then
-                        for _i, item in ipairs(items) do
-                            if type(item.text) == "string" and item.text == _("翻譯") then
-                                target_tab = idx
-                                break
-                            end
-                        end
+    local function build_settings()
+        local items = {
+            {
+                text = _("自動翻譯"),
+                checked_func = function() return isOn("auto") end,
+                callback = function()
+                    setToggle("auto", _("已開啟自動翻譯。"), _("已關閉自動翻譯。"))
+                end,
+            },
+            {
+                text_func = function()
+                    local cur = self:targetLang()
+                    return cur == "" and _("目標語言：原文")
+                        or T(_("目標語言：%1"), LANG_NAME[cur] or cur)
+                end,
+                sub_item_table_func = function()
+                    local langs = {
+                        {
+                            text = _("原文（不轉換）"), radio = true,
+                            checked_func = function() return self:targetLang() == "" end,
+                            callback = function() self:setLang("") end,
+                        },
+                    }
+                    for _i, item in ipairs(LANGS) do
+                        langs[#langs + 1] = {
+                            text = item.name, radio = true,
+                            checked_func = function() return self:targetLang() == item.code end,
+                            callback = function() self:setLang(item.code) end,
+                        }
                     end
-                    if target_tab then break end
-                end
-                dbg("reopen tab=%s", tostring(target_tab))
-                rm:onShowMenu(target_tab)
-                UIManager:scheduleIn(0.3, function()
-                    pcall(function()
-                        local menu = rm.menu_container and rm.menu_container[1]
-                        if not menu or not menu.item_table then
-                            dbg("reopen: no menu")
-                            return
-                        end
-                        dbg("reopen: items=%d", #menu.item_table)
-                        for _i, item in ipairs(menu.item_table) do
-                            if type(item.text) == "string" and item.text == _("翻譯") then
-                                menu:onMenuSelect(item)
-                                dbg("reopen: expanded")
-                                return
-                            end
-                        end
-                        dbg("reopen: 翻譯 not in this tab")
-                    end)
-                end)
-            end)
-            if not ok then dbg("reopen error: %s", tostring(err)) end
-        end)
+                    return langs
+                end,
+            },
+            {
+                text = _("強制用 Edge 翻譯（忽略書本標明的語言）"),
+                checked_func = function() return isOn("force_online") end,
+                callback = function()
+                    setToggle("force_online",
+                        _("已強制用 Edge 翻譯。"),
+                        _("已改回依書本語言判斷。"))
+                end,
+            },
+        }
+        if Trans.targetScript(self:targetLang()) then
+            items[#items + 1] = {
+                text = _("標點設定"),
+                sub_item_table = {
+                    {
+                        text = _("轉換標點（引號、省略號、破折號）"),
+                        checked_func = function() return isOn("quotes") end,
+                        callback = function()
+                            setToggle("quotes", _("已開啟標點轉換。"), _("已關閉標點轉換。"))
+                        end,
+                    },
+                    {
+                        text = _("半形標點轉全形（中文旁邊）"),
+                        checked_func = function() return isOn("halfwidth") end,
+                        callback = function()
+                            setToggle("halfwidth", _("已開啟半形轉全形。"), _("已關閉半形轉全形。"))
+                        end,
+                    },
+                },
+            }
+        end
+        return items
     end
-
-    -- 首選：直接用仍然開著的 TouchMenu 後退到「翻譯」層，避免關閉再重開造成畫面閃動
-    local function refresh_translate_menu(plugin, inst)
-        local rm = current_reader_menu()
-        dbg("refresh: reader_menu=%s", tostring(rm ~= nil))
-        dbg("refresh: inst.menu=%s inst.has_table=%s",
-            tostring(inst and inst.menu ~= nil), tostring(inst and inst.item_table ~= nil))
-        local menu = (inst and inst.menu and inst.menu.item_table_stack and inst.menu)
-            or (rm and rm.menu_container and rm.menu_container[1])
-        if not (menu and menu.item_table_stack and menu.backToUpperMenu) then
-            dbg("refresh: no live menu, fallback")
-            return reopen_translate_menu(plugin)
-        end
-        local stack = menu.item_table_stack
-        local level
-        for i = #stack, 1, -1 do
-            if stack[i] and stack[i]._s2t_root then
-                stack[i] = build_items()
-                level = i
-                break
-            end
-        end
-        dbg("refresh: root level=%s depth=%d", tostring(level), #stack)
-        if not level then return reopen_translate_menu(plugin) end
-        local guard = 0
-        while #menu.item_table_stack >= level and guard < 6 do
-            guard = guard + 1
-            menu:backToUpperMenu()
-        end
-        dbg("refresh: back at depth=%d", #menu.item_table_stack)
-    end
-
 
     local base_items = {
         convert_item,
         restore_item,
         {
             text = _("翻譯設定"),
-            sub_item_table = {
-                {
-                    text = _("自動翻譯"),
-                    checked_func = function() return isOn("auto") end,
-                    callback = function()
-                        setToggle("auto", _("已開啟自動翻譯。"), _("已關閉自動翻譯。"))
-                    end,
-                },
-                {
-                    text_func = function()
-                        local cur = self:targetLang()
-                        return cur == "" and _("目標語言：原文")
-                            or T(_("目標語言：%1"), LANG_NAME[cur] or cur)
-                    end,
-                    sub_item_table_func = function()
-                        local items = {
-                            {
-                                text = _("原文（不轉換）"), radio = true,
-                                checked_func = function() return self:targetLang() == "" end,
-                                callback = function(inst)
-                                    self:setLang("")
-                                    refresh_translate_menu(self, inst)
-                                end,
-                            },
-                        }
-                        for _i, item in ipairs(LANGS) do
-                            items[#items + 1] = {
-                                text = item.name, radio = true,
-                                checked_func = function() return self:targetLang() == item.code end,
-                                callback = function(inst)
-                                    self:setLang(item.code)
-                                    refresh_translate_menu(self, inst)
-                                end,
-                            }
-                        end
-                        return items
-                    end,
-                },
-                {
-                    text = _("強制用 Edge 翻譯（忽略書本標明的語言）"),
-                    checked_func = function() return isOn("force_online") end,
-                    callback = function()
-                        setToggle("force_online",
-                            _("已強制用 Edge 翻譯。"),
-                            _("已改回依書本語言判斷。"))
-                    end,
-            },
-            },
+            sub_item_table_func = build_settings,
         },
         {
             text = _("重新排版本書（立即）"),
@@ -2134,27 +2066,7 @@ function Qimao:addToMainMenu(menu_items)
                 },
             },
         },
-        {
-            _chinese_only = true,
-            text = _("標點設定"),
-            sub_item_table = {
-                {
-                    text = _("轉換標點（引號、省略號、破折號）"),
-                    checked_func = function() return isOn("quotes") end,
-                    callback = function()
-                        setToggle("quotes", _("已開啟標點轉換。"), _("已關閉標點轉換。"))
-                    end,
-                },
-                {
-                    text = _("半形標點轉全形（中文旁邊）"),
-                    checked_func = function() return isOn("halfwidth") end,
-                    callback = function()
-                        setToggle("halfwidth", _("已開啟半形轉全形。"), _("已關閉半形轉全形。"))
-                    end,
-                },
-            },
-        },
-        {
+{
             text = _("快取與備份"),
             sub_item_table = {
                 {
@@ -2213,24 +2125,10 @@ function Qimao:addToMainMenu(menu_items)
         },
     }
 
-    function build_items()
-        local chinese_target = Trans.targetScript(self:targetLang()) ~= nil
-        local out = {}
-        for _i, item in ipairs(base_items) do
-            if not item._chinese_only or chinese_target then
-                out[#out + 1] = item
-            end
-        end
-        -- 由子選單返回時 KOReader 會用 refresh_func 重建（見 TouchMenu:backToUpperMenu）
-        out._s2t_root = true
-        out.needs_refresh = true
-        out.refresh_func = build_items
-        return out
-    end
 
     menu_items.s2t = {
         text = _("翻譯"),
-        sub_item_table_func = build_items,
+        sub_item_table = base_items,
     }
 end
 
