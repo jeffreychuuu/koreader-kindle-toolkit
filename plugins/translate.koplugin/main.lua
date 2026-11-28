@@ -2089,14 +2089,14 @@ function Qimao:addToMainMenu(menu_items)
                     text = _("保留"),
                     sub_item_table = {
                         {
-                            text = _("保留原文備份"),
+                            text = _("保留：原文備份"),
                             checked_func = function() return isOn("keep_orig") end,
                             callback = function()
                                 setToggle("keep_orig", _("已保留 .orig 備份。"), _("日後不再保留備份。"))
                             end,
                         },
                         {
-                            text = _("保留語言快取（切換目標語言時即時套用）"),
+                            text = _("保留：語言快取（切換目標語言時即時套用）"),
                             checked_func = function() return isOn("bidir") end,
                             callback = function()
                                 setToggle("bidir",
@@ -2111,17 +2111,17 @@ function Qimao:addToMainMenu(menu_items)
                     sub_item_table_func = function()
                         local items = {
                             {
-                                text = _("清除原文備份"),
+                                text = _("清除：原文備份"),
                                 callback = function() self:clearOrig() end,
                             },
                             {
-                                text = _("清除全部翻譯快取"),
+                                text = _("清除：全部翻譯快取"),
                                 callback = function() self:clearAllTr() end,
                             },
                         }
                         for _i, lang in ipairs(self:listCaches()) do
                             items[#items + 1] = {
-                                text = T(_("清除 %1 快取"), LANG_NAME[lang] or lang),
+                                text = T(_("清除：%1 快取"), LANG_NAME[lang] or lang),
                                 callback = function() self:clearLang(lang) end,
                             }
                         end

@@ -124,12 +124,12 @@ bidir = 1           # keep one cached copy per language, instant switching
 ├ typography ▸            clean source styles when translating (checkbox)
 ├ caches & backups ▸
 │   ├ keep ▸
-│   │   ├ keep .orig backups
-│   │   └ keep per-language caches
+│   │   ├ keep: .orig backups
+│   │   └ keep: per-language caches
 │   └ clear ▸
-│       ├ clear original backups
-│       ├ clear all translation caches
-│       └ clear <language> cache   ← only languages that actually exist
+│       ├ clear: original backups
+│       ├ clear: all translation caches
+│       └ clear: <language> cache   ← only languages that actually exist
 └ help
 ```
 
