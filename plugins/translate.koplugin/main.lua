@@ -166,7 +166,9 @@ function Qimao:autoPrepare(file)
     local dir = file:match("^(.*)/[^/]+$")
     if not dir then return end
     if self:targetLang(cfg) == "" then return end
-    if not self:dirNeedsWork(dir, cfg) then return end
+    local idx = tonumber(name:match("^(%d+)%.html$"))
+    if not idx then return end
+    if not self:chapterNeedsWork(dir, idx, cfg) then return end
 
     local key = pathKey(dir)
     if Jobs.isStarting(key) then return end
@@ -175,8 +177,8 @@ function Qimao:autoPrepare(file)
         Jobs.clearStarting(key)
         local plugin = CURRENT
         if not plugin then return end
-        dbg("deferred startJob (chapter) %s", key)
-        plugin:startJob("dir", key, cfg)
+        dbg("deferred startJob (chapter %d) %s", idx, key)
+        plugin:startJob("dir", key, cfg, idx)
     end)
 end
 
@@ -443,7 +445,7 @@ function Qimao:purgeBackups()
 end
 
 -- ── 子程序用（不碰 UI）───────────────────────────────────
-function Qimao:convertDirBlocking(dir, cfg, progress)
+function Qimao:convertDirBlocking(dir, cfg, progress, only)
     local target = self:targetLang(cfg)
     local online = false
     if target ~= "" then
@@ -473,7 +475,8 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
         local idx = tonumber(files[i]:match("%d+")) or 0
         local path = dir .. "/" .. files[i]
         local skip = false
-        if not full and cur_stamp == stamp and idx <= max_idx then
+        if only and idx ~= only then skip = true end
+        if not skip and not full and cur_stamp == stamp and idx <= max_idx then
             -- 檔案比標記新 → 月讀更新過內容，要重做；
             -- 否則仍要確認內容已達標（舊標記可能漏過章節）
             local file_mtime = lfs.attributes(path, "modification") or 0
@@ -1098,12 +1101,12 @@ function Qimao:bookTitle()
     return (base:gsub("%.[Ee][Pp][Uu][Bb]$", ""))
 end
 
-function Qimao:runMoonJob(kind, path, cfg, quiet)
-    return Jobs.run(self, kind, path, cfg, quiet)
+function Qimao:runMoonJob(kind, path, cfg, quiet, only)
+    return Jobs.run(self, kind, path, cfg, quiet, only)
 end
 
-function Qimao:startJob(kind, path, cfg)
-    return Jobs.start(self, kind, path, cfg)
+function Qimao:startJob(kind, path, cfg, only)
+    return Jobs.start(self, kind, path, cfg, only)
 end
 
 -- ── 選單 ────────────────────────────────────────────────
@@ -1371,6 +1374,21 @@ function Qimao:fileMatchesScript(path, mode, mtime)
     return value
 end
 
+-- 指定章節是否需要翻譯（只看這一章的內容）
+function Qimao:chapterNeedsWork(dir, idx, cfg)
+    local target = self:targetLang(cfg or self:readCfg())
+    if target == "" then return false end
+    local mode = (target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0
+    if mode == 0 then
+        -- 非字形目標無法靠內容判斷，退回整本判斷
+        return self:dirNeedsWork(dir, cfg)
+    end
+    local path = dir .. "/" .. tostring(idx) .. ".html"
+    if lfs.attributes(path, "mode") ~= "file" then return false end
+    local mtime = lfs.attributes(path, "modification") or 0
+    return not self:fileMatchesScript(path, mode, mtime)
+end
+
 function Qimao:dirNeedsWork(dir, cfg)
     -- 只看標記與新章節；內容層面的「漏譯」由標記版本升級一次性修正
     local work = Chapter.needsWork(self, dir, cfg)
@@ -1378,12 +1396,17 @@ function Qimao:dirNeedsWork(dir, cfg)
     return work
 end
 
-function Qimao:autoConvertDir(dir, cfg)
+function Qimao:autoConvertDir(dir, cfg, idx)
     if type(dir) ~= "string" then return 0 end
     local target = self:targetLang(cfg)
-    dbg("autoConvertDir target=%s dir=%s", tostring(target), tostring(dir))
+    dbg("autoConvertDir target=%s dir=%s idx=%s", tostring(target), tostring(dir), tostring(idx))
     if target == "" then return 0 end
-    if not self:dirNeedsWork(dir, cfg) then
+    if idx then
+        if not self:chapterNeedsWork(dir, idx, cfg) then
+            dbg("autoConvertDir: current chapter already done")
+            return 0
+        end
+    elseif not self:dirNeedsWork(dir, cfg) then
         dbg("autoConvertDir: no work")
         return 0
     end
@@ -1397,7 +1420,7 @@ function Qimao:autoConvertDir(dir, cfg)
     UIManager:scheduleIn(2, function()
         Jobs.clearStarting(key)
         local plugin = CURRENT
-        if plugin then plugin:startJob("dir", key, cfg) end
+        if plugin then plugin:startJob("dir", key, cfg, idx) end
     end)
     return 0
 end
@@ -1444,7 +1467,7 @@ function Qimao:startAutoWatch()
             if cdir then
                 local target = cidx and (cdir .. "/" .. cidx .. ".html") or nil
                 local before = target and lfs.attributes(target, "modification") or nil
-                local n = plugin:autoConvertDir(cdir, cfg)
+                local n = plugin:autoConvertDir(cdir, cfg, cidx)
                 local after = target and lfs.attributes(target, "modification") or nil
                 if n and n > 0 and before ~= after then
                     plugin:reloadCurrent()

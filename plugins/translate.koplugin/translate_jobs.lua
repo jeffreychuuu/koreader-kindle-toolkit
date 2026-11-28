@@ -81,7 +81,7 @@ local function notify(text, timeout)
     UIManager:show(Notification:new{ text = text, timeout = timeout or 4 })
 end
 
-function Jobs.run(ctx, kind, path, cfg, quiet)
+function Jobs.run(ctx, kind, path, cfg, quiet, only)
     local busy_key = Fs.key(path)
     if Jobs.isBusy(busy_key) then
         notify(_("這本書已在翻譯中，請稍候。"), 3)
@@ -154,7 +154,7 @@ function Jobs.run(ctx, kind, path, cfg, quiet)
                     local n, title = ctx:convertEpubBlocking(path, cfg, cb)
                     return { n = n or 0, title = title or "" }
                 end
-                return { n = ctx:convertDirBlocking(path, cfg, cb) or 0, title = "" }
+                return { n = ctx:convertDirBlocking(path, cfg, cb, only) or 0, title = "" }
             end, {
                 name = "translate.convert",
                 kind = "heavy",
@@ -248,7 +248,7 @@ end
 -- 上次是同一個檔案且沒有實際工作 → 短時間內改為靜默，避免彈窗重複
 local QUIET_SECONDS = 300
 
-function Jobs.start(ctx, kind, path, cfg)
+function Jobs.start(ctx, kind, path, cfg, only)
     if ctx:alreadyTargetLang(kind, path, cfg) then
         notify(_("本書語言已與目標語言相同，毋須翻譯。"), 4)
         return
@@ -262,7 +262,7 @@ function Jobs.start(ctx, kind, path, cfg)
     end
 
     -- 一般情況開進度視窗（可按「後台運行」或「取消」）；只有 Edge 才需要聯網
-    local function run() Jobs.run(ctx, kind, path, cfg, quiet) end
+    local function run() Jobs.run(ctx, kind, path, cfg, quiet, only) end
     if ctx:needsOnline(kind, path, cfg) then
         Jobs.withNetwork(run)
     else
