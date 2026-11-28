@@ -1472,11 +1472,17 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
     end
 
     dbg("runMoonJob kind=%s quiet=%s online=%s", tostring(kind), tostring(quiet), tostring(online))
+    local target = self:targetLang(cfg)
+    local lang_name = LANG_NAME[target] or target
+    local heading_title = (target ~= "" and lang_name ~= "")
+        and T(_("%1 → %2"), self:bookTitle(), lang_name)
+        or self:bookTitle()
     local spec = {
         key = "s2t\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
         kind = "convert",
-        title = self:bookTitle(),
-        text = online and _("使用 Edge 線上翻譯（需聯網），可轉到背景繼續閱讀") or nil,
+        label = _("翻譯"),
+        title = heading_title,
+        text = online and T(_("使用 Edge 線上翻譯為%1，可轉到背景繼續閱讀"), lang_name) or nil,
         restartable = false,
         cancellable = true,
         run = function(report, finish)
