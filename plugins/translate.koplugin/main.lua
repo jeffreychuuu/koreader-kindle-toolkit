@@ -1482,7 +1482,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         kind = "convert",
         label = _("翻譯"),
         title = heading_title,
-        text = online and T(_("使用 Edge 線上翻譯為%1，可轉到背景繼續閱讀"), lang_name) or nil,
+        text = online and _("使用 Edge 線上翻譯（需聯網），可轉到背景繼續閱讀") or nil,
         restartable = false,
         cancellable = true,
         run = function(report, finish)
