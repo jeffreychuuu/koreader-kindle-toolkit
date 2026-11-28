@@ -1,0 +1,14 @@
+.DS_Store
+__pycache__/
+*.pyc
+
+# working artifacts
+distmac/
+dist.tgz
+ku/
+stage*/
+backup*/
+backup_kfx/
+backup_azw3/
+*.log
+meta_raw.txt
