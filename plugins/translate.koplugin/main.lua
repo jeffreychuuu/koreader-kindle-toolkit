@@ -2254,6 +2254,9 @@ function Qimao:alreadyTargetLang(kind, path, cfg)
     local target = self:targetLang(cfg)
     if target == "" then return false end
 
+    -- 章節書會不斷新增章節，不能整本當成已完成；交給 .applied_mode 逐章判斷
+    if kind ~= "epub" then return false end
+
     local applied = self:appliedLang(kind, path)
     if applied ~= "" then
         local same = applied == target
@@ -2312,11 +2315,31 @@ function Qimao:startJob(kind, path, cfg)
     self:withNetwork(function() self:runMoonJob(kind, path, cfg, false) end)
 end
 
+-- 章節書是否仍有工作：設定變了，或有新章節（idx 大於已處理的最大值）
+function Qimao:dirNeedsWork(dir, cfg)
+    local stamp = self:stampOf(cfg)
+    local cur_stamp, cur_max = readMarker(dir .. "/" .. MODEFILE)
+    if cur_stamp ~= stamp then return true end
+    local maxidx = 0
+    local ok, iter, name = pcall(lfs.dir, dir)
+    if ok then
+        for entry in iter, name do
+            local i = tonumber(entry:match("^(%d+)%.html$"))
+            if i and i > maxidx then maxidx = i end
+        end
+    end
+    local work = maxidx > (cur_max or 0)
+    if not work then
+        logger.info("s2t: no new chapters, skip", dir)
+    end
+    return work
+end
+
 function Qimao:autoConvertDir(dir, cfg)
     if type(dir) ~= "string" then return 0 end
     local target = self:targetLang(cfg)
     if target == "" then return 0 end
-    if self:alreadyTargetLang("dir", dir, cfg) then return 0 end
+    if not self:dirNeedsWork(dir, cfg) then return 0 end
     local online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""), cfg)
     if not online then
         local mode = (target == "zh-Hant") and 1 or 2
