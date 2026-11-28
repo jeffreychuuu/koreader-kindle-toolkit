@@ -613,9 +613,6 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     local target = self:targetLang(cfg)
     local P = self:epubPaths(path)
     local orig = P.orig
-    if lfs.attributes(orig, "mode") ~= "file" and not copyFile(path, orig) then
-        return nil, ""
-    end
 
     -- 目標語言等於原書語言：直接用 .orig 還原，不必（也不必用 Edge 譯回去）
     local orig_lang = self:epubLanguage(orig)
@@ -723,6 +720,10 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         end
     end
 
+    -- 確定要動手改寫才建立原文備份（避免「只是檢查」也留下 .orig）
+    if not derived_source and lfs.attributes(orig, "mode") ~= "file" then
+        if not copyFile(path, orig) then return nil, "" end
+    end
     local source_file = derived_source or orig
     local rd = A.Reader:new{}
     if not rd:open(source_file) then return nil, "" end
