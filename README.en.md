@@ -77,67 +77,79 @@ python3 scripts/dedupe_docs.py --apply  # delete the extra copies
 
 ---
 
-## 2. KOReader plugin: 簡繁轉換
+## 2. KOReader plugin: 翻譯 (translate)
+
+Converts web-novel chapters (Qimao, Fanqie, Legado…) and local EPUBs into a
+**target language**:
+
+| Case | How |
+|---|---|
+| Chinese book → Traditional / Simplified | bundled OpenCC dictionary, **offline** |
+| anything → any target | **Edge translate**, needs network |
+
+Titles, filenames, tables of contents and metadata are never touched.
 
 ### Install
 
 ```sh
 cp -R plugins/translate.koplugin /Volumes/Kindle/koreader/plugins/
-# restart KOReader
+# fully quit and restart KOReader
 ```
 
-Config: `koreader/s2t.cfg`
+Config: `koreader/translate.cfg` (an old `s2t.cfg` is migrated on first load)
 
 ```ini
-auto = 1        # convert on book open / chapter switch
-s2t = 1         # 0=original 1=simplified→traditional 2=traditional→simplified
-clean = 1       # strip inline styles so KOReader typography applies
-quotes = 1      # “” ↔ 「」, …… ↔ …, —— ↔ —
-halfwidth = 0   # ASCII , . ? ! → full-width, only beside CJK
-keep_orig = 1   # keep .orig backups
-bidir = 1       # cache both directions, instant switching
+auto = 1            # convert on book open / chapter switch
+lang = zh-Hant      # target language; empty = leave the text alone
+force_online = 0    # 1 = ignore the book's declared language, always use Edge
+confirm_online = 1  # 1 = show a progress dialog that can go to the background
+clean = 1           # strip inline styles so KOReader typography applies
+quotes = 1          # “” ↔ 「」, …… ↔ …, —— ↔ —
+halfwidth = 0       # ASCII , . ? ! → full-width, only beside CJK
+keep_orig = 1       # keep .orig backups
+bidir = 1           # keep one cached copy per language, instant switching
 ```
 
 ### Menu
 
 ```
-簡繁轉換
-├ 自動轉換（開書／切章時）
-├ 轉換本書（立即）
-├ 還原本書原文
-├ 字形 ▸        simplified→traditional / traditional→simplified / no change
-├ 標點設定 ▸
-├ 排版設定 ▸
-├ 保留設定 ▸
-│   ├ 保留原文備份
-│   └ 保留雙向快取
-├ 清除 ▸
-│   ├ 清除原文備份
-│   ├ 清除繁體快取
-│   └ 清除簡體快取
-└ 說明
+翻譯
+├ auto convert on open / chapter switch
+├ force Edge translation (ignore the book's declared language)
+├ convert this book now
+├ restore the original text
+├ target language ▸        original / Traditional / Simplified / English / 日本語 / …
+├ show a progress dialog for Edge runs (background or cancel)
+├ punctuation ▸            only shown for Chinese targets
+├ typography ▸             only shown for Chinese targets
+├ retention ▸
+│   ├ keep .orig backups
+│   └ keep per-language caches
+├ clear ▸
+│   ├ clear original backups
+│   ├ clear all translation caches
+│   └ clear <language> cache   ← only languages that actually exist
+└ help
 ```
 
-### Behaviour
+### How translation works
 
-- **Chapter sources**: converts `.moon/cache/<source>/book/<md5>/<idx>.html` in place, chapter by chapter, so the TOC, progress and bookmarks keep working.
-- **Local EPUB**: rewrites the archive entry by entry; `mimetype` is stored uncompressed, images and fonts are copied untouched.
-- **Titles and filenames are never converted** (`.opf` is skipped), so the shelf and the filesystem cannot drift apart.
-- **Bidirectional cache**: `.s2t` / `.t2s` hold one finished copy per direction; switching just copies a file.
-- Already-converted books are skipped instead of re-converted.
-
-### Why the plugin exists
-
-Moon's built-in conversion refuses chapter-type sources:
-
-```lua
--- features/ime/convert.lua:204
-if source == nil or source.type == "chapter" or ui.rolling == nil then return false end
-```
-
-It rebuilds a whole book into a derived file, which cannot work for a source that only has one chapter on disk, a volatile TOC and `chapter_idx`-based navigation. This plugin works one level lower, so navigation survives.
-
----
+- **Language detection**: the book's `dc:language` wins (`zh-Hant*` / `zh-TW` is
+  Traditional, `zh-CN` / `zh-Hans` is Simplified); sampling is used only for a
+  bare `zh` or a missing tag
+- **Offline vs online**: a Chinese book with a Chinese target stays offline;
+  everything else goes through Edge
+- **Progress dialog**: Edge runs open a progress window with “run in background”
+  and “cancel”; disable the setting for a silent background run
+- **Batching and retries**: 40 segments / 4000 chars per request; a failed batch
+  is retried in halves and a segment that still fails is skipped with its
+  original text, so one bad paragraph never fails the whole book
+- **Text cache**: `book.tr-<lang>.jsonl` records every translated segment, so an
+  interrupted run resumes instead of starting over
+- **In-place rewrite**: EPUB entries and chapter `<idx>.html` files are rewritten
+  in place; `.opf` / `.ncx` (title, author, TOC) are left alone
+- **Cache hit**: pressing “convert this book now” again with the same settings
+  only copies the cached result, no API calls
 
 ## Limitations
 
@@ -146,6 +158,12 @@ It rebuilds a whole book into a derived file, which cannot work for a source tha
 - EPUBs over 120 MB are refused (PW3 memory)
 - Falls back to synchronous mode if moon's `workers` are unavailable (may briefly stall)
 - The dictionary is an OpenCC subset; proper nouns can still be mis-converted
+- **Edge translation needs a network connection**; offline runs only do script conversion
+- Edge is a free Microsoft endpoint with no SLA: it can rate-limit or reject individual
+  segments. Rejected segments keep their original text and are logged; retry via
+  clear → clear <language> cache
+- EPUB progress shows only segments processed (the archive is streamed, the total is unknown)
+- Do not quit KOReader mid-run: the job stops, though translated parts stay cached
 
 More detail: [`SKILL.md`](SKILL.md).
 

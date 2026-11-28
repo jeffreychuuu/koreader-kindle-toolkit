@@ -1972,36 +1972,6 @@ function Qimao:addToMainMenu(menu_items)
             end,
         },
         {
-            text = _("測試進度視窗"),
-            callback = function()
-                local okRun, errRun = pcall(function()
-                local okP, PD = pcall(require, "ui.themes.widgets.progress_dialog")
-                if not okP or type(PD) ~= "table" then
-                    UIManager:show(InfoMessage:new{
-                        text = _("找不到 progress_dialog 模組。"), timeout = 4,
-                    })
-                    return
-                end
-                local dialog
-                dialog = PD:new{
-                    title = _("測試進度視窗"),
-                    text = _("見到呢個視窗即代表進度視窗本身正常。"),
-                    on_cancel = function() end,
-                    on_background = function() end,
-                }
-                dialog:show()
-                pcall(function() dialog:set(_("測試中"), 40) end)
-                UIManager:scheduleIn(5, function() pcall(function() dialog:close() end) end)
-                end)
-                dbg("test progress dialog: %s", okRun and "shown" or tostring(errRun))
-                if not okRun then
-                    UIManager:show(InfoMessage:new{
-                        text = T(_("測試視窗失敗：%1"), tostring(errRun)), timeout = 6,
-                    })
-                end
-            end,
-        },
-        {
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
