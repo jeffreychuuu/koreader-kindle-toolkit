@@ -6,6 +6,7 @@ package.path = "plugins/translate.koplugin/?.lua;" .. package.path
 local Cfg = require("config")
 local Conv = require("convert")
 local Cache = require("cache")
+local Fs = require("fsutil")
 
 local passed, failed = 0, 0
 local function eq(got, want, name)
@@ -75,6 +76,29 @@ local chap = Cache.listLanguages(dir, "dir")
 eq(#chap, 1, "listLanguages dir count")
 eq(chap[1], "ja", "listLanguages dir entry")
 os.execute("rm -rf " .. dir)
+
+-- fsutil -------------------------------------------------------------------
+local dir2 = "/tmp/s2t-fs-test"
+os.execute("rm -rf " .. dir2 .. " && mkdir -p " .. dir2)
+Fs.writeMarker(dir2 .. "/m", 12345, 67)
+local st, mx = Fs.readMarker(dir2 .. "/m")
+eq(st, 12345, "marker stamp round-trip")
+eq(mx, 67, "marker maxidx round-trip")
+eq(Fs.readMarker(dir2 .. "/missing"), nil, "missing marker returns nil")
+
+Fs.writeNum(dir2 .. "/n", 987)
+eq(Fs.readNum(dir2 .. "/n"), 987, "number round-trip")
+eq(Fs.readNum(dir2 .. "/missing"), nil, "missing number returns nil")
+
+local srcf = dir2 .. "/a.txt"
+local fh = io.open(srcf, "w"); fh:write("hello"); fh:close()
+ok(Fs.copy(srcf, dir2 .. "/b.txt"), "copy returns true")
+local rd = io.open(dir2 .. "/b.txt"); eq(rd:read("*a"), "hello", "copy content"); rd:close()
+eq(Fs.copy(dir2 .. "/nope", dir2 .. "/x"), false, "copy missing returns false")
+
+local listed = Fs.listDir(dir2)
+ok(#listed >= 3, "listDir sees files")
+os.execute("rm -rf " .. dir2)
 
 -- convert: typography ------------------------------------------------------
 local html = '<p style="font-family:x">A</p><font color="red">B</font><p> </p><br><br>x&nbsp;y'

@@ -18,6 +18,8 @@ local Trans = require("translate")
 local Cfg = require("config")
 local Conv = require("convert")
 local Cache = require("cache")
+local Fs = require("fsutil")
+local Html = require("html")
 
 local LANGS = Cfg.LANGS
 local LANG_NAME = Cfg.LANG_NAME
@@ -96,6 +98,23 @@ end
 function Qimao:textMatchesTarget(text, target)
     return Conv.matchesScript(text, target)
 end
+
+-- ── 目錄工具 ─────────────────────────────────────────────
+local function isChapterDir(dir)
+    local ok, iter, entry = pcall(lfs.dir, dir)
+    if not ok then return false end
+    for name in iter, entry do
+        if name:match("^%d+%.html$") then return true end
+    end
+    return false
+end
+
+-- marker 格式："<stamp>:<maxIdx>"（stamp 由目標語言、標點、半形設定混合而成）
+local readMarker = Fs.readMarker
+local writeMarker = Fs.writeMarker
+local readNum = Fs.readNum
+local writeNum = Fs.writeNum
+local copyFile = Fs.copy
 
 -- ── 目錄工具 ─────────────────────────────────────────────
 local function isChapterDir(dir)
@@ -352,40 +371,13 @@ end
 
 -- 判斷一段 HTML 是否含有足夠的中文字（用 OpenCC 詞表）
 function Qimao:htmlIsChinese(html)
-    if type(html) ~= "string" then return false end
-    local sample = html:sub(1, 4000)
-    local sc, tc = self:scriptCounts(sample)
-    if not sc or not tc then return false end
-    return (sc + tc) > 10
+    return Html.isChinese(html)
 end
 
 -- 同步翻譯一段 HTML：快取命中時不呼叫 API
 function Qimao:translateHtmlSync(html, target, cache_file)
-    local texts = Trans.texts(html)
-    if #texts == 0 then return html, 0 end
-    local lookup = Trans.cacheLoad(cache_file)
-    local missing, seen = {}, {}
-    for _i, text in ipairs(texts) do
-        if not lookup[text] and not seen[text] then
-            seen[text] = true
-            missing[#missing + 1] = text
-        end
-    end
-    local failed = 0
-    if #missing > 0 then
-        local map, err, failures = Trans.translateListSync(missing, target)
-        if map then
-            Trans.cacheAppend(cache_file, map, missing)
-            for k, v in pairs(map) do lookup[k] = v end
-        end
-        failed = (failures and #failures) or 0
-        if failed > 0 then
-            logger.warn("s2t: segments not translated", tostring(failed), tostring(err))
-        end
-    end
-    local out, n = Trans.rewrite(html, lookup)
-    -- 完全譯唔到（例如離線）才算失敗；部分失敗就照寫，保留原文
-    if next(lookup) == nil then return nil, 0, "translate failed" end
+    local out, n, failed = Html.translate(html, target, cache_file)
+    if not out then return nil, 0, failed end
     return out, n, failed
 end
 
@@ -724,41 +716,10 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
     return done_n
 end
 
--- 判斷一段文字屬於簡體還是繁體（用同一份 OpenCC 詞表）
-function Qimao:scriptCounts(text)
-    local cs = chars(text)
-    local uniq, keys = {}, {}
-    for _i, ch in ipairs(cs) do
-        if not uniq[ch] and ch:byte(1) and ch:byte(1) >= 0xE2 then
-            uniq[ch] = true
-            keys[#keys + 1] = ch
-        end
-    end
-    if #keys == 0 then return nil end
-    local simp = lookup("s2t", keys)
-    local trad = lookup("t2s", keys)
-    local sc, tc = 0, 0
-    for _i, ch in ipairs(keys) do
-        if simp[ch] and simp[ch] ~= ch then sc = sc + 1 end
-        if trad[ch] and trad[ch] ~= ch then tc = tc + 1 end
-    end
-    return sc, tc
-end
-
 local function stripTags(html)
     return (html:gsub("<[^>]->", " "):gsub("%s+", " "))
 end
 
-function Qimao:textMatchesTarget(text, target)
-    if not text or #text < 120 then return false end
-    local sc, tc = self:scriptCounts(text)
-    logger.info("s2t: script sample", tostring(sc), tostring(tc), "target=" .. tostring(target))
-    if not sc then return false end
-    local slack = function(n) return math.max(3, math.floor(n * 0.03)) end
-    if target == 1 then return tc > 0 and sc <= slack(tc) end
-    if target == 2 then return sc > 0 and tc <= slack(sc) end
-    return false
-end
 
 function Qimao:chapterSample(dir)
     local ok, iter, name = pcall(lfs.dir, dir)
