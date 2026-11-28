@@ -2,6 +2,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local UIManager = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
 local ConfirmBox = require("ui/widget/confirmbox")
+local MultiConfirmBox = require("ui/widget/multiconfirmbox")
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
 local _ = require("gettext")
@@ -459,14 +460,22 @@ function Qimao:autoPrepareEpub(file, cfg)
         local plugin = self
         -- 開啟書籍時不宜彈出對話框，待畫面穩定後再詢問
         UIManager:scheduleIn(2, function()
-            plugin:confirmOnline(cfg, file, function()
+            plugin:confirmOnline(cfg, file, function(mode)
                 plugin._confirmed = plugin._confirmed or {}
                 plugin._confirmed[file] = true
                 UIManager:show(Notification:new{
-                    text = _("已開始背景翻譯，完成後會自動重新載入。"),
+                    text = mode == "background"
+                        and _("已開始背景翻譯，完成後會自動重新載入。")
+                        or _("開始翻譯…"),
                     timeout = 4,
                 })
-                plugin:withNetwork(function() plugin:runSilentEpub(file, cfg) end)
+                plugin:withNetwork(function()
+                    if mode == "background" then
+                        plugin:runSilentEpub(file, cfg)
+                    else
+                        plugin:runMoonJob("epub", file, cfg)
+                    end
+                end)
             end)
         end)
         return
@@ -1438,6 +1447,8 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
             return { cancel = function() job:cancel() end }
         end,
         on_done = function(result)
+            plugin._tr_busy = nil
+            plugin._busy = nil
             if result and result.ok then
                 plugin:reloadCurrent()
                 if (result.n or 0) == 0 then
@@ -1871,7 +1882,7 @@ function Qimao:addToMainMenu(menu_items)
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 時會先詢問，選擇「背景翻譯」即於背景進行，期間可繼續閱讀。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 時會先詢問：選「當前翻譯」會顯示進度，選「背景翻譯」則可繼續閱讀、稍後於背景工作查看進度。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,
                 })
             end,
@@ -1970,22 +1981,25 @@ function Qimao:needsOnline(kind, path, cfg)
 end
 
 -- 使用 Edge 前詢問一次：說明需要聯網及所需時間，可選擇背景進行
-function Qimao:confirmOnline(cfg, path, on_ok)
-    if tonumber(cfg.confirm_online) ~= 1 then return on_ok() end
+function Qimao:confirmOnline(cfg, path, on_choice)
+    if tonumber(cfg.confirm_online) ~= 1 then return on_choice("background") end
     self._declined = self._declined or {}
     self._asking = self._asking or {}
     if self._declined[path] or self._asking[path] then return end
     self._asking[path] = true
     logger.info("s2t: asking for online confirm", path)
-    UIManager:show(ConfirmBox:new{
-        text = _("本書需要使用 Edge 線上翻譯，必須聯網，一本書可能需要數分鐘。\n\n是否立即在背景開始？"),
-        ok_text = _("背景翻譯"),
+    local function answer(mode)
+        self._asking[path] = nil
+        logger.info("s2t: online confirmed", tostring(mode), path)
+        on_choice(mode)
+    end
+    UIManager:show(MultiConfirmBox:new{
+        text = _("本書需要使用 Edge 線上翻譯，必須聯網，一本書可能需要數分鐘。\n\n要如何進行？"),
+        choice1_text = _("當前翻譯"),
+        choice1_callback = function() answer("foreground") end,
+        choice2_text = _("背景翻譯"),
+        choice2_callback = function() answer("background") end,
         cancel_text = _("取消"),
-        ok_callback = function()
-            self._asking[path] = nil
-            logger.info("s2t: online confirmed", path)
-            on_ok()
-        end,
         cancel_callback = function()
             self._asking[path] = nil
             self._declined[path] = true
@@ -1995,12 +2009,13 @@ end
 
 -- 手動轉換：需要 Edge 就先問
 function Qimao:startJob(kind, path, cfg)
-    if not self:needsOnline(kind, path, cfg) then
-        return self:runMoonJob(kind, path, cfg)
+    local function run(mode)
+        self:withNetwork(function() self:runMoonJob(kind, path, cfg, mode == "background") end)
     end
-    self:confirmOnline(cfg, path, function()
-        self:withNetwork(function() self:runMoonJob(kind, path, cfg) end)
-    end)
+    if not self:needsOnline(kind, path, cfg) then
+        return run("foreground")
+    end
+    self:confirmOnline(cfg, path, run)
 end
 
 function Qimao:autoConvertDir(dir, cfg)
@@ -2032,96 +2047,21 @@ function Qimao:autoConvertDir(dir, cfg)
         clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
     }
-    local function launch_online()
-        -- 翻譯需要聯網，不可在 UI tick 中執行，交由 worker 處理
+    local function launch_online(mode)
         if self._tr_busy == dir then return end
         self._tr_busy = dir
-        local okJ, Job = pcall(require, "workers.job")
-        if okJ and type(Job) == "table" then
-            logger.info("s2t: chapter translate job start", dir)
-            local okT, Tasks = pcall(require, "workers.tasks")
-            if okT and type(Tasks) == "table" and Tasks.enqueue then
-                Tasks.enqueue({
-                    key = "s2t\0dir\0" .. dir .. "\0" .. tostring(os.time()),
-                    kind = "convert",
-                    title = self:bookTitle(),
-                    restartable = false,
-                    run = function(report, finish)
-                        report(_("正在翻譯…"), 0, 0)
-                        local job = Job.run(function(progress)
-                            local function cb(cur, total)
-                                pcall(progress, { count = cur, total = total or 0 })
-                            end
-                            return { n = self:convertDirBlocking(dir, job_cfg, cb) or 0 }
-                        end, {
-                            name = "s2t.translate",
-                            kind = "heavy",
-                            on_done = function(res)
-                                finish({ ok = true, n = res and res.n or 0 })
-                            end,
-                            on_failed = function(err)
-                                finish({ ok = false, err = err })
-                            end,
-                        })
-                        return { cancel = function() job:cancel() end }
-                    end,
-                    on_done = function(result)
-                        self._tr_busy = nil
-                        if result and result.ok then
-                            pcall(self.reloadCurrent, self)
-                            UIManager:show(Notification:new{
-                                text = T(_("本章翻譯完成（%1 章）。"), tostring(result.n or 0)),
-                                timeout = 3,
-                            })
-                        else
-                            logger.warn("s2t: translate chapter failed", tostring(result and result.err))
-                            UIManager:show(Notification:new{
-                                text = T(_("翻譯失敗：%1"), tostring(result and result.err or "?")),
-                                timeout = 5,
-                            })
-                        end
-                    end,
-                })
-                return
-            end
-            Job.run(function()
-                return { n = self:convertDirBlocking(dir, job_cfg) or 0 }
-            end, {
-                name = "s2t.translate",
-                kind = "heavy",
-                on_done = function(res)
-                    self._tr_busy = nil
-                    if res and (res.n or 0) > 0 then
-                        pcall(self.reloadCurrent, self)
-                        UIManager:show(Notification:new{
-                            text = T(_("本章翻譯完成（%1 章）。"), tostring(res.n)),
-                            timeout = 3,
-                        })
-                    end
-                end,
-                on_failed = function(err)
-                    self._tr_busy = nil
-                    logger.warn("s2t: translate chapter failed", tostring(err))
-                    UIManager:show(Notification:new{
-                        text = T(_("翻譯失敗：%1"), tostring(err)),
-                        timeout = 5,
-                    })
-                end,
-            })
-            return
-        end
-        self._tr_busy = nil
+        self:runMoonJob("dir", dir, cfg, mode == "background")
     end
     if online then
         if tonumber(cfg.confirm_online) == 1 and not (self._confirmed and self._confirmed[dir]) then
-            self:confirmOnline(cfg, dir, function()
+            self:confirmOnline(cfg, dir, function(mode)
                 self._confirmed = self._confirmed or {}
                 self._confirmed[dir] = true
-                self:withNetwork(launch_online)
+                self:withNetwork(function() launch_online(mode) end)
             end)
             return 0
         end
-        self:withNetwork(launch_online)
+        self:withNetwork(function() launch_online("background") end)
         return 0
     end
     local ok, n = pcall(self.convertDirBlocking, self, dir, job_cfg)
