@@ -1,6 +1,7 @@
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local UIManager = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
+local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
 local _ = require("gettext")
@@ -17,7 +18,7 @@ local DICT = DataStorage:getDataDir() .. "/plugins/book.koplugin/features/ime/op
 
 local Trans = require("translate")
 
-local DEFAULTS = { s2t = 1, lang = "", force_online = 0, clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
+local DEFAULTS = { s2t = 1, lang = "", force_online = 0, confirm_online = 1, clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
 
 -- 語言選單：值 → 顯示名
 local LANGS = {
@@ -76,8 +77,8 @@ function Qimao:writeCfg(cfg)
     if not f then return false end
     local lang = type(cfg.lang) == "string" and cfg.lang or ""
     f:write(string.format(
-        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
-        cfg.auto or 0, cfg.s2t or 0, lang, cfg.force_online or 0, cfg.clean or 0, cfg.quotes or 0,
+        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nconfirm_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
+        cfg.auto or 0, cfg.s2t or 0, lang, cfg.force_online or 0, cfg.confirm_online or 0, cfg.clean or 0, cfg.quotes or 0,
         cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
     f:close()
     return true
@@ -101,6 +102,7 @@ function Qimao:setLang(lang)
     elseif cfg.lang == "zh-Hans" then cfg.s2t = 2
     else cfg.s2t = 0 end
     self:writeCfg(cfg)
+    self._declined = {}
 end
 
 -- ── OpenCC 詞表 ─────────────────────────────────────────
@@ -454,6 +456,19 @@ function Qimao:autoPrepareEpub(file, cfg)
         return
     end
     logger.info("s2t: auto epub", file)
+    if self:needsOnline("epub", file, cfg) and tonumber(cfg.confirm_online) == 1
+        and not (self._confirmed and self._confirmed[file]) then
+        local plugin = self
+        -- 開書途中唔可以彈窗，等畫面穩定先問
+        UIManager:scheduleIn(2, function()
+            plugin:confirmOnline(cfg, file, function()
+                plugin._confirmed = plugin._confirmed or {}
+                plugin._confirmed[file] = true
+                plugin:runSilentEpub(file, cfg)
+            end)
+        end)
+        return
+    end
     self:runSilentEpub(file, cfg)
 end
 
@@ -1629,7 +1644,7 @@ function Qimao:addToMainMenu(menu_items)
                     UIManager:show(InfoMessage:new{ text = _("找不到可以轉換的內容，請先開啟本書。"), timeout = 3 })
                     return
                 end
-                self:runMoonJob(epub and "epub" or "dir", epub or dir, cfg)
+                self:startJob(epub and "epub" or "dir", epub or dir, cfg)
             end)
             if not ok then
                 logger.warn("s2t: convert menu failed:", tostring(err))
@@ -1743,6 +1758,15 @@ function Qimao:addToMainMenu(menu_items)
                     setToggle("force_online",
                         _("已強制用 Edge 翻譯。"),
                         _("已改回依書本語言判斷。"))
+                end,
+            },
+            {
+                text = _("Edge 翻譯前詢問（可揀背景進行）"),
+                checked_func = function() return isOn("confirm_online") end,
+                callback = function()
+                    setToggle("confirm_online",
+                        _("已開啟詢問。"),
+                        _("已關閉詢問，需要 Edge 時直接背景翻譯。"))
                 end,
             },
             {
@@ -1861,7 +1885,7 @@ function Qimao:hookPanel()
                 local dir = (not epub) and plugin:currentDir() or nil
                 local name = (next_lang == "" and _("原文")) or LANG_NAME[next_lang] or next_lang
                 if next_lang ~= "" and (epub or dir) then
-                    plugin:runMoonJob(epub and "epub" or "dir", epub or dir, c)
+                    plugin:startJob(epub and "epub" or "dir", epub or dir, c)
                 else
                     UIManager:show(InfoMessage:new{
                         text = T(_("目標語言：%1"), name),
@@ -1890,6 +1914,52 @@ function Qimao:currentChapterDir()
         return dir, tonumber(id.chapter_idx)
     end
     return nil
+end
+
+-- 今次會唔會打 Edge
+function Qimao:needsOnline(kind, path, cfg)
+    cfg = cfg or self:readCfg()
+    local target = self:targetLang(cfg)
+    if target == "" then return false end
+    local chinese
+    if kind == "epub" then
+        chinese = (self:bookIsChinese(path))
+    else
+        chinese = self:htmlIsChinese(self:chapterSample(path) or "")
+    end
+    return self:isOnlineTarget(target, chinese, cfg)
+end
+
+-- 用 Edge 前問一次：話俾 user 知要聯網、要時間，可以揀背景進行
+function Qimao:confirmOnline(cfg, path, on_ok)
+    if tonumber(cfg.confirm_online) ~= 1 then return on_ok() end
+    self._declined = self._declined or {}
+    self._asking = self._asking or {}
+    if self._declined[path] or self._asking[path] then return end
+    self._asking[path] = true
+    UIManager:show(ConfirmBox:new{
+        text = _("呢本書要用 Edge 線上翻譯，需要聯網，一本書可能要幾分鐘。\n\n要而家喺背景開始嗎？"),
+        ok_text = _("背景翻譯"),
+        cancel_text = _("取消"),
+        ok_callback = function()
+            self._asking[path] = nil
+            on_ok()
+        end,
+        cancel_callback = function()
+            self._asking[path] = nil
+            self._declined[path] = true
+        end,
+    })
+end
+
+-- 手動轉換：需要 Edge 就先問
+function Qimao:startJob(kind, path, cfg)
+    if not self:needsOnline(kind, path, cfg) then
+        return self:runMoonJob(kind, path, cfg)
+    end
+    self:confirmOnline(cfg, path, function()
+        self:runMoonJob(kind, path, cfg)
+    end)
 end
 
 function Qimao:autoConvertDir(dir, cfg)
@@ -1921,9 +1991,9 @@ function Qimao:autoConvertDir(dir, cfg)
         clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
     }
-    if online then
+    local function launch_online()
         -- 翻譯要聯網，唔可以喺 UI tick 度做，交俾 worker
-        if self._tr_busy == dir then return 0 end
+        if self._tr_busy == dir then return end
         self._tr_busy = dir
         local okJ, Job = pcall(require, "workers.job")
         if okJ and type(Job) == "table" then
@@ -1941,9 +2011,21 @@ function Qimao:autoConvertDir(dir, cfg)
                     logger.warn("s2t: translate chapter failed", tostring(err))
                 end,
             })
-            return 0
+            return
         end
         self._tr_busy = nil
+    end
+    if online then
+        if tonumber(cfg.confirm_online) == 1 and not (self._confirmed and self._confirmed[dir]) then
+            self:confirmOnline(cfg, dir, function()
+                self._confirmed = self._confirmed or {}
+                self._confirmed[dir] = true
+                launch_online()
+            end)
+            return 0
+        end
+        launch_online()
+        return 0
     end
     local ok, n = pcall(self.convertDirBlocking, self, dir, job_cfg)
     if not ok then
