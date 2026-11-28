@@ -1097,6 +1097,105 @@ function Qimao:epubTextCount(path)
     return n
 end
 
+-- ── 獨立排版（只清理源頭樣式，不翻譯）────────────────────
+
+function Qimao:cleanEpubFile(path)
+    local A = getArchiver()
+    if not A then return 0 end
+    local P = self:epubPaths(path)
+    if lfs.attributes(P.orig, "mode") ~= "file" then
+        if not copyFile(path, P.orig) then return 0 end
+    end
+    local rd = A.Reader:new{}
+    if not rd:open(path) then return 0 end
+    local tmp = path .. ".part"
+    os.remove(tmp)
+    local wr = A.Writer:new{}
+    if not wr:open(tmp, "epub") then rd:close(); return 0 end
+    local n, mtime = 0, os.time()
+    while true do
+        local entry = rd:next()
+        if not entry then break end
+        if entry.mode == "file" then
+            local data = rd:extractToMemory(entry.path)
+            if data then
+                if entry.path:lower():match("%.x?html$") then
+                    data = cleanMarkup(data)
+                    n = n + 1
+                end
+                wr:setZipCompression(entry.path == "mimetype" and "store" or "deflate")
+                wr:addFileFromMemory(entry.path, data, mtime)
+            end
+        end
+    end
+    rd:close(); wr:close()
+    os.remove(path)
+    os.rename(tmp, path)
+    return n
+end
+
+function Qimao:cleanDir(dir)
+    local files, n = {}, 0
+    local ok, iter, name = pcall(lfs.dir, dir)
+    if not ok then return 0 end
+    for entry in iter, name do
+        if entry:match("^%d+%.html$") then files[#files + 1] = entry end
+    end
+    for _i, file in ipairs(files) do
+        local path = dir .. "/" .. file
+        local bak = path .. ".orig"
+        if lfs.attributes(bak, "mode") ~= "file" then copyFile(path, bak) end
+        local f = io.open(path, "rb")
+        if f then
+            local html = f:read("*a") or ""
+            f:close()
+            local out = io.open(path .. ".tmp", "wb")
+            if out then
+                out:write(cleanMarkup(html))
+                out:close()
+                os.remove(path)
+                os.rename(path .. ".tmp", path)
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
+
+-- 對目前這本書單獨排版（不翻譯）
+function Qimao:cleanBookNow()
+    local epub = self:currentEpub()
+    local dir = (not epub) and self:currentDir() or nil
+    if not epub and not dir then
+        UIManager:show(InfoMessage:new{ text = _("找不到可以排版的內容，請先開啟本書。"), timeout = 3 })
+        return
+    end
+    local okJ, Job = pcall(require, "workers.job")
+    local function run()
+        if epub then return self:cleanEpubFile(epub) end
+        return self:cleanDir(dir)
+    end
+    local function done(n, err)
+        pcall(self.reloadCurrent, self)
+        UIManager:show(Notification:new{
+            text = n and T(_("已重新排版 %1 個檔案。"), tostring(n))
+                or T(_("排版失敗：%1"), tostring(err or "?")),
+            timeout = 4,
+        })
+    end
+    if okJ and type(Job) == "table" then
+        Job.run(function() return { n = run() } end, {
+            name = "s2t.clean",
+            kind = "heavy",
+            on_done = function(res) done(res and res.n or 0) end,
+            on_failed = function(err) done(nil, err) end,
+        })
+    else
+        local n = run()
+        done(n)
+    end
+end
+
 function Qimao:convertEpubBlocking(path, cfg, progress)
     local A = getArchiver()
     if not A then return nil, "" end
@@ -1967,16 +2066,15 @@ function Qimao:addToMainMenu(menu_items)
             },
         },
         {
-            text = _("排版設定"),
-            sub_item_table = {
-                {
-                    text = _("清理源頭樣式（重新排版）"),
-                    checked_func = function() return isOn("clean") end,
-                    callback = function()
-                        setToggle("clean", _("已開啟樣式清理。"), _("已關閉樣式清理。"))
-                    end,
-                },
-            },
+            text = _("翻譯時一併重新排版（清理源頭樣式）"),
+            checked_func = function() return isOn("clean") end,
+            callback = function()
+                setToggle("clean", _("翻譯時會一併重新排版。"), _("翻譯時保留原書樣式。"))
+            end,
+        },
+        {
+            text = _("重新排版本書（不翻譯）"),
+            callback = function() self:cleanBookNow() end,
         },
         {
             text = _("保留設定"),
@@ -2025,7 +2123,7 @@ function Qimao:addToMainMenu(menu_items)
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 翻譯時會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 翻譯時會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,
                 })
             end,
