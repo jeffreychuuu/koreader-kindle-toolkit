@@ -2104,7 +2104,7 @@ function Qimao:addToMainMenu(menu_items)
             },
         },
         {
-            text = _("清除"),
+            text = _("快取與備份"),
             sub_item_table_func = function()
                 local items = {
                     {
