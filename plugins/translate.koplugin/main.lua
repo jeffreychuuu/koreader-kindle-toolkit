@@ -918,6 +918,7 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
                 local html = f:read("*a") or ""
                 f:close()
                 if online then
+                    if clean == 1 then html = cleanMarkup(html) end
                     local out_html, _n, err = self:translateHtmlSync(
                         html, target, dir .. "/tr-" .. target .. ".jsonl")
                     if not out_html then
@@ -1186,6 +1187,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                     if online then
                         -- 只譯正文；.ncx / .xml（目錄與 metadata）保持原文
                         if low:match("%.x?html$") then
+                            if clean == 1 then data = cleanMarkup(data) end
                             local out, _n, failed = self:translateHtmlSync(
                                 data, target, self:trCacheFile(P.dir, target))
                             if not out then
@@ -1953,7 +1955,6 @@ function Qimao:addToMainMenu(menu_items)
             },
         },
         {
-            _chinese_only = true,
             text = _("排版設定"),
             sub_item_table = {
                 {
