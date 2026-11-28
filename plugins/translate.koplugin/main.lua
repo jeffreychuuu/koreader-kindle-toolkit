@@ -1250,6 +1250,15 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         end
     end
 
+    -- 目標係中文、原文都係中文，但現時內文已經唔係中文（例如中途譯過英文）：
+    -- 先還原原文再做離線簡繁，會比「英文譯回中文」準確
+    if orig_lang and Trans.isScriptTarget(target) and Trans.isChineseLang(orig_lang)
+        and lfs.attributes(orig, "mode") == "file"
+        and not self:epubChineseContent(path) then
+        logger.info("s2t: content is not chinese, restore original before script conversion", orig_lang)
+        copyFile(orig, path)
+    end
+
     -- 語言快取：每種語言一份成品 + stamp 記錄（關閉 bidir 時直接寫入原檔）
     -- 當前語言的成品一律保留（「立即翻譯」才不用重做）
     local cache, cache_stamp
