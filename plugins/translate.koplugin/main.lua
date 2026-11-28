@@ -2205,14 +2205,31 @@ function Qimao:currentChapterDir()
 end
 
 -- 本次是否會呼叫 Edge
--- 書本語言是否已等於目標語言（EPUB 可靠 metadata 判斷）
+-- 月讀的書目資料若帶語言，就用它判斷章節書
+function Qimao:sessionBookLanguage()
+    local okS, Session = pcall(require, "reader.session")
+    if not okS or type(Session) ~= "table" or type(Session.current) ~= "function" then return nil end
+    local session = Session.current()
+    local book = session and session.identity and session.identity.book
+    if type(book) ~= "table" then return nil end
+    for _i, key in ipairs({ "language", "lang", "dc_language" }) do
+        local value = book[key]
+        if type(value) == "string" and value ~= "" then return value end
+    end
+    return nil
+end
+
+-- 書本語言是否已等於目標語言（任何語言都適用）
 function Qimao:alreadyTargetLang(kind, path, cfg)
     cfg = cfg or self:readCfg()
     local target = self:targetLang(cfg)
     if target == "" then return false end
-    if kind ~= "epub" then return false end
-    local src = self:bookLanguage(path)
-    return Trans.sameLanguage(target, src)
+    local src = (kind == "epub") and self:bookLanguage(path) or self:sessionBookLanguage()
+    local same = Trans.sameLanguage(target, src)
+    if same then
+        logger.info("s2t: language already matches target", tostring(target), tostring(src))
+    end
+    return same
 end
 
 function Qimao:needsOnline(kind, path, cfg)
@@ -2247,6 +2264,9 @@ function Qimao:autoConvertDir(dir, cfg)
     if type(dir) ~= "string" then return 0 end
     local target = self:targetLang(cfg)
     if target == "" then return 0 end
+    if self:alreadyTargetLang("dir", dir, cfg) then
+        return 0
+    end
     local online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""), cfg)
     if not online then
         local mode = (target == "zh-Hant") and 1 or 2
