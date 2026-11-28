@@ -1973,61 +1973,55 @@ function Qimao:addToMainMenu(menu_items)
 
 
     -- 標點設定只適用於中文目標，其他語言不顯示
-    local build_items   -- 前向宣告：語言回呼要即時重建父層項目表
-    local function refresh_after_lang(inst)
-        local stack = inst and inst.item_table_stack
-        dbg("refresh_after_lang inst=%s stack=%s", tostring(inst ~= nil), tostring(stack and #stack or -1))
-        if not inst then return end
-        local ok, err = pcall(function()
-            if stack then
-                for i = #stack, 1, -1 do
-                    if stack[i] and stack[i]._s2t_root then
-                        stack[i] = build_items()
-                        dbg("root table replaced at level %d, items=%d", i, #stack[i])
-                        break
-                    end
-                end
-            end
-            if inst.updateItems then inst:updateItems() end
-            -- 這版 KOReader 的子選單是獨立實例，換表無效：關閉後即刻重開，
-            -- 並自動展開「翻譯」，令清單按新語言重新組裝
-            if inst.closeMenu then inst:closeMenu() end
-            local plugin = self
-            dbg("inst name=%s cur_tab=%s has_table=%s has_stack=%s",
-                tostring(inst.name), tostring(inst.cur_tab),
-                tostring(inst.item_table ~= nil), tostring(inst.item_table_stack ~= nil))
-            UIManager:scheduleIn(0.35, function()
-                local ok1, err1 = pcall(function()
-                    local reader_menu = plugin.ui and plugin.ui.menu
-                    dbg("reopen step1 reader_menu=%s", tostring(reader_menu ~= nil))
-                    if not reader_menu then return end
-                    reader_menu:onShowMenu()
-                    UIManager:scheduleIn(0.25, function()
-                        local ok2, err2 = pcall(function()
-                            local container = reader_menu.menu_container
-                            local menu = container and container[1]
-                            dbg("reopen step2 container=%s menu=%s items=%s",
-                                tostring(container ~= nil), tostring(menu ~= nil),
-                                tostring(menu and menu.item_table and #menu.item_table or -1))
-                            if not menu or not menu.item_table then return end
-                            for _i, item in ipairs(menu.item_table) do
-                                local label = type(item.text) == "string" and item.text or nil
-                                if label == _("翻譯") then
-                                    dbg("reopen step3 found 翻譯, expanding")
-                                    menu:onMenuSelect(item)
-                                    return
-                                end
+    local build_items   -- 前向宣告
+
+    -- callback 收到的 inst 不是 TouchMenu（沒有 item_table / closeMenu），
+    -- 所以一律透過 ReaderMenu 自己來：關閉 → 找回「翻譯」所在分頁 → 重開 → 展開。
+    local function reopen_translate_menu(plugin)
+        local rm = plugin.ui and plugin.ui.menu
+        if not rm then return end
+        pcall(function() rm:onCloseReaderMenu() end)
+        UIManager:scheduleIn(0.4, function()
+            local ok, err = pcall(function()
+                local tabs = rm.tab_item_table or {}
+                local target_tab
+                for idx, entry in ipairs(tabs) do
+                    local items = entry and (entry.item or entry)
+                    if type(items) == "table" then
+                        for _i, item in ipairs(items) do
+                            if type(item.text) == "string" and item.text == _("翻譯") then
+                                target_tab = idx
+                                break
                             end
-                            dbg("reopen step3 翻譯 not found in item_table")
-                        end)
-                        if not ok2 then dbg("reopen step2 error: %s", tostring(err2)) end
+                        end
+                    end
+                    if target_tab then break end
+                end
+                dbg("reopen tab=%s", tostring(target_tab))
+                rm:onShowMenu(target_tab)
+                UIManager:scheduleIn(0.3, function()
+                    pcall(function()
+                        local menu = rm.menu_container and rm.menu_container[1]
+                        if not menu or not menu.item_table then
+                            dbg("reopen: no menu")
+                            return
+                        end
+                        dbg("reopen: items=%d", #menu.item_table)
+                        for _i, item in ipairs(menu.item_table) do
+                            if type(item.text) == "string" and item.text == _("翻譯") then
+                                menu:onMenuSelect(item)
+                                dbg("reopen: expanded")
+                                return
+                            end
+                        end
+                        dbg("reopen: 翻譯 not in this tab")
                     end)
                 end)
-                if not ok1 then dbg("reopen step1 error: %s", tostring(err1)) end
             end)
+            if not ok then dbg("reopen error: %s", tostring(err)) end
         end)
-        dbg("refresh_after_lang ok=%s err=%s", tostring(ok), tostring(err))
     end
+
     local base_items = {
         convert_item,
         restore_item,
@@ -2052,9 +2046,9 @@ function Qimao:addToMainMenu(menu_items)
                             {
                                 text = _("原文（不轉換）"), radio = true,
                                 checked_func = function() return self:targetLang() == "" end,
-                                callback = function(inst)
+                                callback = function()
                                     self:setLang("")
-                                    refresh_after_lang(inst)
+                                    reopen_translate_menu(self)
                                 end,
                             },
                         }
@@ -2062,9 +2056,9 @@ function Qimao:addToMainMenu(menu_items)
                             items[#items + 1] = {
                                 text = item.name, radio = true,
                                 checked_func = function() return self:targetLang() == item.code end,
-                                callback = function(inst)
+                                callback = function()
                                     self:setLang(item.code)
-                                    refresh_after_lang(inst)
+                                    reopen_translate_menu(self)
                                 end,
                             }
                         end
