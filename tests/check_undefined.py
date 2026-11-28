@@ -45,6 +45,9 @@ DECL = [
 ]
 PARAMS = re.compile(r"\bfunction\s*[\w.:]*\s*\(([^)]*)\)")
 CALL = re.compile(r"(?<![\w.:])(\w+)\s*\(")
+SELF_CALL = re.compile(r"\b(?:self|plugin|ctx)\s*:\s*(\w+)\s*\(")
+METHREF = re.compile(r"pcall\(\s*(?:self|plugin|ctx)\s*\.\s*(\w+)")
+QLUA_METHOD = re.compile(r"^function Qimao:(\w+)", re.M)
 
 
 def strip_noise(text: str) -> str:
@@ -114,8 +117,18 @@ def check(path: str) -> list[str]:
                 if param:
                     declared.add(param)
 
+    methods = set(QLUA_METHOD.findall(raw))
+
     problems = []
     for lineno, line in enumerate(lines, 1):
+        for match in METHREF.finditer(line):
+            name = match.group(1)
+            if methods and name not in methods:
+                problems.append(f"{path}:{lineno}: pcall({name}) has no Qimao definition")
+        for match in SELF_CALL.finditer(line):
+            name = match.group(1)
+            if methods and name not in methods:
+                problems.append(f"{path}:{lineno}: self:{name}() has no Qimao definition")
         for match in CALL.finditer(line):
             name = match.group(1)
             if name in declared or name in WHITELIST:

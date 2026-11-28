@@ -1360,25 +1360,8 @@ function Qimao:autoConvertDir(dir, cfg)
         dbg("autoConvertDir: no work")
         return 0
     end
-    local online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""), cfg)
-    if not online then
-        local mode = (target == "zh-Hant") and 1 or 2
-        local sample = self:chapterSample(dir)
-        if sample and self:textMatchesTarget(sample, mode) then
-            local stamp = self:stampOf(cfg)
-            local maxidx = 0
-            local okL, iterL, nameL = pcall(lfs.dir, dir)
-            if okL then
-                for f in iterL, nameL do
-                    local i = tonumber(f:match("^(%d+)%.html$"))
-                    if i and i > maxidx then maxidx = i end
-                end
-            end
-            writeMarker(dir .. "/" .. MODEFILE, stamp, maxidx)
-            logger.info("translate: already target script, skip", dir)
-            return 0
-        end
-    end
+    -- 不要抽樣單一章節就判定全書完成：新下載的章節可能仍是原文，
+    -- 逐檔是否已處理交由 convertDirBlocking 依 mtime 判斷。
     -- 不論離線或 Edge，一律經背景工作執行，並顯示進度視窗
     local key = pathKey(dir)
     dbg("autoConvertDir: scheduling start for %s", key)
@@ -1451,6 +1434,26 @@ end
 
 function Qimao:onReaderReady()
     pcall(self.startAutoWatch, self)
+end
+
+function Qimao:installHooks()
+    local ok, ReaderUI = pcall(require, "apps/reader/readerui")
+    if not ok or type(ReaderUI) ~= "table" then return false end
+    for _idx, name in ipairs({ "showReader", "switchDocument" }) do
+        local orig = ReaderUI[name]
+        if type(orig) == "function" and not ReaderUI["_ct_" .. name] then
+            ReaderUI["_ct_" .. name] = true
+            ReaderUI[name] = function(self_, file, ...)
+                local plugin = CURRENT
+                if plugin and plugin.autoPrepare then
+                    local ok2, err = pcall(plugin.autoPrepare, plugin, file)
+                    if not ok2 then dbg("autoPrepare hook failed: %s", tostring(err)) end
+                end
+                return orig(self_, file, ...)
+            end
+        end
+    end
+    return true
 end
 
 function Qimao:init()
