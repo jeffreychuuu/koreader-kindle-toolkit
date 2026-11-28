@@ -8,13 +8,32 @@ local T = require("ffi/util").template
 local logger = require("logger")
 local ffiutil = require("ffi/util")
 
-local CONFIG = DataStorage:getDataDir() .. "/s2t.cfg"
+local CONFIG = DataStorage:getDataDir() .. "/translate.cfg"
+local CONFIG_OLD = DataStorage:getDataDir() .. "/s2t.cfg"
 local CACHE = DataStorage:getDataDir() .. "/.moon/cache"
 local MARKER = ".typography"
 local MODEFILE = ".applied_mode"
 local DICT = DataStorage:getDataDir() .. "/plugins/book.koplugin/features/ime/opencc.sqlite3"
 
-local DEFAULTS = { s2t = 1, clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
+local Trans = require("translate")
+
+local DEFAULTS = { s2t = 1, lang = "", clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
+
+-- 語言選單：值 → 顯示名
+local LANGS = {
+    { code = "zh-Hant", name = _("繁體中文") },
+    { code = "zh-Hans", name = _("简体中文") },
+    { code = "en", name = _("English") },
+    { code = "ja", name = _("日本語") },
+    { code = "ko", name = _("한국어") },
+    { code = "fr", name = _("Français") },
+    { code = "de", name = _("Deutsch") },
+    { code = "es", name = _("Español") },
+    { code = "ru", name = _("Русский") },
+}
+local LANG_NAME = {}
+for _i, item in ipairs(LANGS) do LANG_NAME[item.code] = item.name end
+
 local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 
 local Qimao = WidgetContainer:extend{
@@ -28,7 +47,7 @@ local function parseKv(path)
     local f = io.open(path, "r")
     if not f then return nil end
     for line in f:lines() do
-        local k, v = line:match("^%s*([%w_]+)%s*=%s*([%w%-]+)")
+        local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
         if k and v then out[k] = tonumber(v) or v end
     end
     f:close()
@@ -39,6 +58,15 @@ function Qimao:readCfg()
     local cfg = {}
     for k, v in pairs(DEFAULTS) do cfg[k] = v end
     local got = parseKv(CONFIG)
+    if not got and CONFIG_OLD ~= CONFIG then
+        -- 由舊版 s2t.cfg 遷移（一次）
+        got = parseKv(CONFIG_OLD)
+        if got then
+            for k, v in pairs(got) do if cfg[k] ~= nil then cfg[k] = v end end
+            pcall(self.writeCfg, self, cfg)
+            return cfg
+        end
+    end
     if got then for k, v in pairs(got) do if cfg[k] ~= nil then cfg[k] = v end end end
     return cfg
 end
@@ -46,11 +74,33 @@ end
 function Qimao:writeCfg(cfg)
     local f = io.open(CONFIG, "w")
     if not f then return false end
+    local lang = type(cfg.lang) == "string" and cfg.lang or ""
     f:write(string.format(
-        "# 簡繁轉換 設定\nauto = %d\ns2t = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
-        cfg.auto or 0, cfg.s2t or 0, cfg.clean or 0, cfg.quotes or 0, cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
+        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
+        cfg.auto or 0, cfg.s2t or 0, lang, cfg.clean or 0, cfg.quotes or 0, cfg.halfwidth or 0,
+        cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
     f:close()
     return true
+end
+
+-- 目標語言：新欄位 lang 優先，未設定時沿用舊 s2t（1=繁 2=簡）
+function Qimao:targetLang(cfg)
+    cfg = cfg or self:readCfg()
+    local lang = cfg.lang
+    if type(lang) == "string" and lang ~= "" then return lang end
+    local n = tonumber(cfg.s2t) or 0
+    if n == 1 then return "zh-Hant" end
+    if n == 2 then return "zh-Hans" end
+    return ""
+end
+
+function Qimao:setLang(lang)
+    local cfg = self:readCfg()
+    cfg.lang = lang or ""
+    if cfg.lang == "zh-Hant" then cfg.s2t = 1
+    elseif cfg.lang == "zh-Hans" then cfg.s2t = 2
+    else cfg.s2t = 0 end
+    self:writeCfg(cfg)
 end
 
 -- ── OpenCC 詞表 ─────────────────────────────────────────
@@ -254,7 +304,7 @@ local function isChapterDir(dir)
     return false
 end
 
--- marker 格式："<stamp>:<maxIdx>"（stamp = 字形*100+標點*10+半形）
+-- marker 格式："<stamp>:<maxIdx>"（stamp 由目標語言、標點、半形設定混合而成）
 local function readMarker(path)
     local f = io.open(path, "r")
     if not f then return nil, 0 end
@@ -294,9 +344,9 @@ local function copyFile(src, dst)
 end
 
 -- 逐檔轉換：mode 改變時全部由 .orig 重建；否則只處理未有 .orig 的新章節
-function Qimao:ensureDir(dir, mode, clean, quotes, halfwidth, keep_orig)
+function Qimao:ensureDir(dir, mode, clean, quotes, halfwidth, keep_orig, lang)
     return self:convertDirBlocking(dir, {
-        s2t = mode, clean = clean, quotes = quotes,
+        s2t = mode, lang = lang, clean = clean, quotes = quotes,
         halfwidth = halfwidth, keep_orig = keep_orig,
     })
 end
@@ -424,7 +474,7 @@ function Qimao:autoPrepare(file)
     local kv = parseKv(dir .. "/" .. MARKER)
     if kv and kv.s2t ~= nil then mode = tonumber(kv.s2t) or 0 end
     local ok, n = pcall(self.ensureDir, self, dir, mode, tonumber(cfg.clean) or 0, tonumber(cfg.quotes) or 0, tonumber(cfg.halfwidth) or 0,
-        tonumber(cfg.keep_orig) or 0)
+        tonumber(cfg.keep_orig) or 0, cfg.lang or "")
     if not ok then
         logger.warn("s2t: ensureDir failed", n)
     else
@@ -460,7 +510,128 @@ local function isEpubPath(p)
 end
 
 function Qimao:stampOf(cfg)
-    return (tonumber(cfg.s2t) or 0) * 100 + (tonumber(cfg.quotes) or 0) * 10 + (tonumber(cfg.halfwidth) or 0)
+    local base = (tonumber(cfg.s2t) or 0) * 100 + (tonumber(cfg.quotes) or 0) * 10 + (tonumber(cfg.halfwidth) or 0)
+    local lang = tostring(cfg.lang or "")
+    if lang == "" then return base end
+    local h = 0
+    for i = 1, #lang do h = (h * 37 + lang:byte(i)) % 100000 end
+    return base + h * 1000
+end
+
+-- ── 翻譯 ────────────────────────────────────────────────
+
+function Qimao:trCacheFile(dir, target)
+    return dir .. "/book.tr-" .. target .. ".jsonl"
+end
+
+function Qimao:trPaths(dir, target)
+    local book = dir .. "/book.tr-" .. target
+    return book, book .. ".stamp"
+end
+
+-- 一段 HTML 有冇足夠中文字（用 OpenCC 詞表判斷）
+function Qimao:htmlIsChinese(html)
+    if type(html) ~= "string" then return false end
+    local sample = html:sub(1, 4000)
+    local sc, tc = self:scriptCounts(sample)
+    if not sc or not tc then return false end
+    return (sc + tc) > 10
+end
+
+-- 同步翻譯一段 HTML：cache 命中就唔打 API
+function Qimao:translateHtmlSync(html, target, cache_file)
+    local texts = Trans.texts(html)
+    if #texts == 0 then return html, 0 end
+    local lookup = Trans.cacheLoad(cache_file)
+    local missing, seen = {}, {}
+    for _i, text in ipairs(texts) do
+        if not lookup[text] and not seen[text] then
+            seen[text] = true
+            missing[#missing + 1] = text
+        end
+    end
+    if #missing > 0 then
+        local map, err = Trans.translateListSync(missing, target)
+        if not map then return nil, 0, err end
+        Trans.cacheAppend(cache_file, map, missing)
+        for k, v in pairs(map) do lookup[k] = v end
+    end
+    local out, n = Trans.rewrite(html, lookup)
+    return out, n
+end
+
+-- 中文書 + 中文目標 = 離線；其餘 = Edge
+function Qimao:isOnlineTarget(target, chinese)
+    return Trans.shouldTranslate(target, chinese)
+end
+
+-- 語言判斷：書本標明（dc:language / doc_props）優先，冇標明才抽樣
+function Qimao:isChineseLang(lang)
+    return Trans.isChineseLang(lang)
+end
+
+function Qimao:sourceScript(path)
+    return Trans.scriptFromLang(self:bookLanguage(path))
+end
+
+function Qimao:epubLanguage(path)
+    self._langcache = self._langcache or {}
+    local cached = self._langcache[path]
+    if cached ~= nil then return cached or nil end
+    local A = getArchiver()
+    if not A then return nil end
+    local rd = A.Reader:new{}
+    if not rd:open(path) then return nil end
+    local lang
+    for _i = 1, 60 do
+        local entry = rd:next()
+        if not entry then break end
+        if entry.mode == "file" and entry.path:lower():match("%.opf$") then
+            local data = rd:extractToMemory(entry.path)
+            if data then
+                lang = data:match("<dc:language[^>]*>%s*([^<%s]+)")
+            end
+            break
+        end
+    end
+    rd:close()
+    self._langcache[path] = lang or false
+    return lang
+end
+
+-- 已開啟的書可直接問 KOReader
+function Qimao:bookLanguage(path)
+    local d = self.ui and self.ui.document
+    local props = self.ui and self.ui.doc_props
+    if d and props and (d.file == path) and type(props.language) == "string" and props.language ~= "" then
+        return props.language
+    end
+    return self:epubLanguage(path)
+end
+
+-- 書本級判斷：中文書 + 中文目標 = 離線簡繁；其餘 = Edge 翻譯
+function Qimao:bookIsChinese(path)
+    local lang = self:bookLanguage(path)
+    if lang then return self:isChineseLang(lang), lang end
+    return self:epubIsChinese(path), nil
+end
+
+function Qimao:epubIsChinese(path)
+    local A = getArchiver()
+    if not A then return false end
+    local rd = A.Reader:new{}
+    if not rd:open(path) then return false end
+    local sample
+    for _i = 1, 40 do
+        local entry = rd:next()
+        if not entry then break end
+        if entry.mode == "file" and entry.path:lower():match("%.x?html$") then
+            local data = rd:extractToMemory(entry.path)
+            if data and #data > 200 then sample = data; break end
+        end
+    end
+    rd:close()
+    return self:htmlIsChinese(sample)
 end
 
 function Qimao:convertEpubFile(path, cfg)
@@ -633,7 +804,12 @@ end
 
 -- ── 子程序用（不碰 UI）───────────────────────────────────
 function Qimao:convertDirBlocking(dir, cfg, progress)
-    local mode = tonumber(cfg.s2t) or 0
+    local target = self:targetLang(cfg)
+    local online = false
+    if target ~= "" then
+        online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""))
+    end
+    local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
     local clean = tonumber(cfg.clean) or 0
     local quotes = tonumber(cfg.quotes) or 0
     local halfwidth = tonumber(cfg.halfwidth) or 0
@@ -648,6 +824,7 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
         return (tonumber(a:match("%d+")) or 0) < (tonumber(b:match("%d+")) or 0)
     end)
     local stamp = (tonumber(mode) or 0) * 100 + quotes * 10 + halfwidth
+    if online then stamp = self:stampOf(cfg) end
     local marker = dir .. "/" .. MODEFILE
     local cur_stamp, cur_max = readMarker(marker)
     local full = (cur_stamp ~= stamp)
@@ -675,11 +852,21 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
             if f then
                 local html = f:read("*a") or ""
                 f:close()
-                if clean == 1 then html = cleanMarkup(html) end
-                if mode == 1 then html = convertMarkup(html, "s2t")
-                elseif mode == 2 then html = convertMarkup(html, "t2s") end
-                if quotes == 1 then html = convertQuotesMarkup(html, mode == 2 and 2 or 1) end
-                if halfwidth == 1 then html = convertHalfwidthMarkup(html) end
+                if online then
+                    local out_html, _n, err = self:translateHtmlSync(
+                        html, target, dir .. "/tr-" .. target .. ".jsonl")
+                    if not out_html then
+                        logger.warn("s2t: translate chapter failed", files[i], tostring(err))
+                    else
+                        html = out_html
+                    end
+                else
+                    if clean == 1 then html = cleanMarkup(html) end
+                    if mode == 1 then html = convertMarkup(html, "s2t")
+                    elseif mode == 2 then html = convertMarkup(html, "t2s") end
+                    if quotes == 1 then html = convertQuotesMarkup(html, mode == 2 and 2 or 1) end
+                    if halfwidth == 1 then html = convertHalfwidthMarkup(html) end
+                end
                 local tmp = path .. ".tmp"
                 local out = io.open(tmp, "wb")
                 if out then
@@ -816,6 +1003,7 @@ function Qimao:epubPaths(path)
         end
     end
     return {
+        dir = (path:match("^(.*)/[^/]+$") or "."),
         orig = path .. ".orig",
         s2t = path .. ".s2t",
         s2t_stamp = path .. ".s2t.stamp",
@@ -831,21 +1019,46 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     local attr = lfs.attributes(path, "size")
     if attr and attr > 120 * 1024 * 1024 then return nil, "" end
 
-    local mode = tonumber(cfg.s2t) or 0
-    local stamp = self:stampOf(cfg)
-    local bidir = tonumber(cfg.bidir) == 1
+    local target = self:targetLang(cfg)
     local P = self:epubPaths(path)
     local orig = P.orig
     if lfs.attributes(orig, "mode") ~= "file" and not copyFile(path, orig) then
         return nil, ""
     end
 
-    -- 雙向快取：方向對應的成品 + stamp 記錄
+    -- 目標語言：書本標明嘅語言優先，冇標明才抽樣
+    local online = false
+    if target ~= "" then
+        online = self:isOnlineTarget(target, (self:bookIsChinese(path)))
+    end
+    local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
+    local stamp = self:stampOf(cfg)
+    local bidir = tonumber(cfg.bidir) == 1
+
+    -- 標籤已經講明係目標字形，就唔使再改（標點／排版另計）
+    local src_script = self:sourceScript(path)
+    if not online and target ~= "" and src_script
+        and src_script == Trans.targetScript(target)
+        and (tonumber(cfg.quotes) or 0) == 0
+        and (tonumber(cfg.halfwidth) or 0) == 0
+        and (tonumber(cfg.clean) or 0) == 0 then
+        logger.info("s2t: already target script", tostring(src_script), tostring(target))
+        writeNum(P.ctmode, stamp)
+        return 0, ""
+    end
+
+    -- 雙向快取：方向對應的成品 + stamp 記錄（翻譯有自己一份，語言入檔名）
     local cache, cache_stamp
-    logger.info("s2t: convert epub start", tostring(mode), tostring(stamp), "bidir=" .. tostring(bidir))
-    if bidir and (mode == 1 or mode == 2) then
-        cache = (mode == 1) and P.s2t or P.t2s
-        cache_stamp = (mode == 1) and P.s2t_stamp or P.t2s_stamp
+    if online then
+        cache, cache_stamp = self:trPaths(P.dir, target)
+    end
+    logger.info("s2t: convert epub start", tostring(mode), tostring(stamp), "bidir=" .. tostring(bidir),
+        "target=" .. tostring(target), "online=" .. tostring(online))
+    if online or (bidir and (mode == 1 or mode == 2)) then
+        if not cache then
+            cache = (mode == 1) and P.s2t or P.t2s
+            cache_stamp = (mode == 1) and P.s2t_stamp or P.t2s_stamp
+        end
         if lfs.attributes(cache, "mode") == "file" then
             local okn, val = pcall(function()
                 local f = io.open(cache_stamp, "r")
@@ -884,11 +1097,24 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                 -- 只轉內容檔；.opf（書名/作者等 metadata）保持原樣
                 local texty = low:match("%.x?html$") or low:match("%.ncx$") or low:match("%.xml$")
                 if texty then
-                    if clean == 1 then data = cleanMarkup(data) end
-                    if mode == 1 then data = convertMarkup(data, "s2t")
-                    elseif mode == 2 then data = convertMarkup(data, "t2s") end
-                    if quotes == 1 then data = convertQuotesMarkup(data, mode == 2 and 2 or 1) end
-                    if halfwidth == 1 then data = convertHalfwidthMarkup(data) end
+                    if online then
+                        -- 只譯正文；.ncx / .xml（目錄與 metadata）保持原文
+                        if low:match("%.x?html$") then
+                            local out, _n, err = self:translateHtmlSync(
+                                data, target, self:trCacheFile(P.dir, target))
+                            if not out then
+                                rd:close(); wr:close(); os.remove(tmp)
+                                return nil, err or "translate failed"
+                            end
+                            data = out
+                        end
+                    else
+                        if clean == 1 then data = cleanMarkup(data) end
+                        if mode == 1 then data = convertMarkup(data, "s2t")
+                        elseif mode == 2 then data = convertMarkup(data, "t2s") end
+                        if quotes == 1 then data = convertQuotesMarkup(data, mode == 2 and 2 or 1) end
+                        if halfwidth == 1 then data = convertHalfwidthMarkup(data) end
+                    end
                 end
                 wr:setZipCompression(entry.path == "mimetype" and "store" or "deflate")
                 wr:addFileFromMemory(entry.path, data, mtime)
@@ -1219,6 +1445,161 @@ function Qimao:runMoonJob(kind, path, cfg)
 end
 
 -- ── 選單 ────────────────────────────────────────────────
+-- ── 清除 ────────────────────────────────────────────────
+
+-- 列出本書現存嘅語言快取（EPUB 睇 book.tr-*，章節睇 tr-*.jsonl）
+function Qimao:listCaches()
+    local found, seen = {}, {}
+    local function add(lang)
+        if lang and lang ~= "" and not seen[lang] then
+            seen[lang] = true
+            found[#found + 1] = lang
+        end
+    end
+    local epub = self:currentEpub()
+    if epub then
+        local P = self:epubPaths(epub)
+        if lfs.attributes(P.s2t, "mode") == "file" then add("zh-Hant") end
+        if lfs.attributes(P.t2s, "mode") == "file" then add("zh-Hans") end
+        local ok, iter, name = pcall(lfs.dir, P.dir)
+        if ok then
+            for f in iter, name do
+                add(f:match("^book%.tr%-(.+)%.stamp$"))
+            end
+        end
+        table.sort(found)
+        return found
+    end
+    local dir = self:currentDir()
+    if not dir then return found end
+    local ok, iter, name = pcall(lfs.dir, dir)
+    if ok then
+        for f in iter, name do
+            add(f:match("^tr%-(.+)%.jsonl$"))
+        end
+    end
+    table.sort(found)
+    return found
+end
+
+function Qimao:clearLang(lang)
+    local name = LANG_NAME[lang] or lang
+    local epub = self:currentEpub()
+    if epub then
+        local P = self:epubPaths(epub)
+        local cache, cache_stamp = self:trPaths(P.dir, lang)
+        local existed = lfs.attributes(cache, "mode") == "file"
+        os.remove(cache)
+        os.remove(cache_stamp)
+        os.remove(self:trCacheFile(P.dir, lang))
+        if lang == "zh-Hant" then
+            existed = existed or lfs.attributes(P.s2t, "mode") == "file"
+            os.remove(P.s2t); os.remove(P.s2t_stamp)
+        elseif lang == "zh-Hans" then
+            existed = existed or lfs.attributes(P.t2s, "mode") == "file"
+            os.remove(P.t2s); os.remove(P.t2s_stamp)
+        end
+        UIManager:show(InfoMessage:new{
+            text = existed and T(_("已清除%1快取，下次轉換會重新產生。"), name)
+                or T(_("沒有%1快取可清除。"), name),
+            timeout = 3,
+        })
+        return
+    end
+    local dir = self:currentDir()
+    if not dir then
+        UIManager:show(InfoMessage:new{ text = _("找不到章節快取。"), timeout = 3 })
+        return
+    end
+    local jsonl = dir .. "/tr-" .. lang .. ".jsonl"
+    local existed = lfs.attributes(jsonl, "mode") == "file"
+    os.remove(jsonl)
+    local n = self:restoreDir(dir)
+    if n > 0 then self:reloadCurrent() end
+    UIManager:show(InfoMessage:new{
+        text = (existed or n > 0) and T(_("已清除%1快取並還原 %2 章。"), name, n)
+            or T(_("沒有%1快取可清除。"), name),
+        timeout = 3,
+    })
+end
+
+function Qimao:clearAllTr()
+    local epub = self:currentEpub()
+    if epub then
+        local P = self:epubPaths(epub)
+        local n = 0
+        local ok, iter, name = pcall(lfs.dir, P.dir)
+        if ok then
+            for f in iter, name do
+                if f:match("^book%.tr%-") then
+                    os.remove(P.dir .. "/" .. f)
+                    n = n + 1
+                end
+            end
+        end
+        UIManager:show(InfoMessage:new{
+            text = n > 0 and T(_("已清除 %1 個翻譯快取檔。"), n) or _("沒有翻譯快取可清除。"),
+            timeout = 3,
+        })
+        return
+    end
+    local dir = self:currentDir()
+    if not dir then
+        UIManager:show(InfoMessage:new{ text = _("找不到章節快取。"), timeout = 3 })
+        return
+    end
+    local n = 0
+    local ok, iter, name = pcall(lfs.dir, dir)
+    if ok then
+        for f in iter, name do
+            if f:match("^tr%-.+%.jsonl$") then
+                os.remove(dir .. "/" .. f)
+                n = n + 1
+            end
+        end
+    end
+    local restored = self:restoreDir(dir)
+    if restored > 0 then self:reloadCurrent() end
+    UIManager:show(InfoMessage:new{
+        text = T(_("已清除 %1 個翻譯快取並還原 %2 章。"), n, restored),
+        timeout = 3,
+    })
+end
+
+function Qimao:clearOrig()
+    local epub = self:currentEpub()
+    if epub then
+        local ep = self:epubPaths(epub)
+        local had = lfs.attributes(ep.orig, "mode") == "file"
+        os.remove(ep.orig)
+        UIManager:show(InfoMessage:new{
+            text = had and _("已清除本書原文備份（之後無法還原）。")
+                or _("本書沒有原文備份。"),
+            timeout = 3,
+        })
+        return
+    end
+    local dir = self:currentDir()
+    if not dir then
+        UIManager:show(InfoMessage:new{ text = _("找不到章節快取。"), timeout = 3 })
+        return
+    end
+    local n = 0
+    local ok, iter, name = pcall(lfs.dir, dir)
+    if ok then
+        for f in iter, name do
+            if f:match("^%d+%.html%.orig$") then
+                os.remove(dir .. "/" .. f)
+                n = n + 1
+            end
+        end
+    end
+    UIManager:show(InfoMessage:new{
+        text = T(_("已清除本書 %1 個章節備份（之後無法還原）。"), n),
+        timeout = 3,
+    })
+end
+
 function Qimao:addToMainMenu(menu_items)
     local function setToggle(key, on_text, off_text)
         local c = self:readCfg()
@@ -1307,28 +1688,9 @@ function Qimao:addToMainMenu(menu_items)
         end,
     }
 
-    local function clearSide(which)
-        local epub = self:currentEpub()
-        if not epub then
-            UIManager:show(InfoMessage:new{ text = _("此項只適用於本地 EPUB。"), timeout = 3 })
-            return
-        end
-        local P = self:epubPaths(epub)
-        local cache = (which == "s2t") and P.s2t or P.t2s
-        local cache_stamp = (which == "s2t") and P.s2t_stamp or P.t2s_stamp
-        local existed = lfs.attributes(cache, "mode") == "file"
-        os.remove(cache)
-        os.remove(cache_stamp)
-        UIManager:show(InfoMessage:new{
-            text = existed and T(_("已清除%1快取，下次切換會重新產生。"),
-                which == "s2t" and _("繁體") or _("簡體"))
-                or T(_("沒有%1快取可清除。"), which == "s2t" and _("繁體") or _("簡體")),
-            timeout = 3,
-        })
-    end
 
     menu_items.s2t = {
-        text = _("簡繁轉換"),
+        text = _("翻譯"),
         sub_item_table = {
             {
                 text = _("自動轉換（開書／切章時）"),
@@ -1340,24 +1702,36 @@ function Qimao:addToMainMenu(menu_items)
             convert_item,
             restore_item,
             {
-                text = _("字形"),
-                sub_item_table = {
-                    {
-                        text = _("簡轉繁"), radio = true,
-                        checked_func = function() return tonumber(self:readCfg().s2t) == 1 end,
-                        callback = function() local c = self:readCfg(); c.s2t = 1; self:writeCfg(c) end,
-                    },
-                    {
-                        text = _("繁轉簡"), radio = true,
-                        checked_func = function() return tonumber(self:readCfg().s2t) == 2 end,
-                        callback = function() local c = self:readCfg(); c.s2t = 2; self:writeCfg(c) end,
-                    },
-                    {
-                        text = _("不改字形"), radio = true,
-                        checked_func = function() return tonumber(self:readCfg().s2t) == 0 end,
-                        callback = function() local c = self:readCfg(); c.s2t = 0; self:writeCfg(c) end,
-                    },
-                },
+                text_func = function()
+                    local cur = self:targetLang()
+                    return cur == "" and _("目標語言：原文")
+                        or T(_("目標語言：%1"), LANG_NAME[cur] or cur)
+                end,
+                sub_item_table_func = function()
+                    local items = {
+                        {
+                            text = _("原文（不轉換）"), radio = true,
+                            checked_func = function() return self:targetLang() == "" end,
+                            callback = function()
+                                self:setLang("")
+                                UIManager:show(InfoMessage:new{ text = _("已設為原文。"), timeout = 2 })
+                            end,
+                        },
+                    }
+                    for _i, item in ipairs(LANGS) do
+                        items[#items + 1] = {
+                            text = item.name, radio = true,
+                            checked_func = function() return self:targetLang() == item.code end,
+                            callback = function()
+                                self:setLang(item.code)
+                                UIManager:show(InfoMessage:new{
+                                    text = T(_("目標語言：%1"), item.name), timeout = 2,
+                                })
+                            end,
+                        }
+                    end
+                    return items
+                end,
             },
             {
                 text = _("標點設定"),
@@ -1413,58 +1787,31 @@ function Qimao:addToMainMenu(menu_items)
             },
             {
                 text = _("清除"),
-                sub_item_table = {
-                    {
-                        text = _("清除原文備份"),
-                        callback = function()
-                            local epub = self:currentEpub()
-                            if epub then
-                                local ep = self:epubPaths(epub)
-                                local had = lfs.attributes(ep.orig, "mode") == "file"
-                                os.remove(ep.orig)
-                                UIManager:show(InfoMessage:new{
-                                    text = had and _("已清除本書原文備份（之後無法還原）。")
-                                        or _("本書沒有原文備份。"),
-                                    timeout = 3,
-                                })
-                                return
-                            end
-                            local dir = self:currentDir()
-                            if not dir then
-                                UIManager:show(InfoMessage:new{ text = _("找不到章節快取。"), timeout = 3 })
-                                return
-                            end
-                            local n = 0
-                            local ok, iter, name = pcall(lfs.dir, dir)
-                            if ok then
-                                for f in iter, name do
-                                    if f:match("^%d+%.html%.orig$") then
-                                        os.remove(dir .. "/" .. f)
-                                        n = n + 1
-                                    end
-                                end
-                            end
-                            UIManager:show(InfoMessage:new{
-                                text = T(_("已清除本書 %1 個章節備份（之後無法還原）。"), n),
-                                timeout = 3,
-                            })
-                        end,
-                    },
-                    {
-                        text = _("清除繁體快取"),
-                        callback = function() clearSide("s2t") end,
-                    },
-                    {
-                        text = _("清除簡體快取"),
-                        callback = function() clearSide("t2s") end,
-                    },
-                },
+                sub_item_table_func = function()
+                    local items = {
+                        {
+                            text = _("清除原文備份"),
+                            callback = function() self:clearOrig() end,
+                        },
+                        {
+                            text = _("清除全部翻譯快取"),
+                            callback = function() self:clearAllTr() end,
+                        },
+                    }
+                    for _i, lang in ipairs(self:listCaches()) do
+                        items[#items + 1] = {
+                            text = T(_("清除 %1 快取"), LANG_NAME[lang] or lang),
+                            callback = function() self:clearLang(lang) end,
+                        }
+                    end
+                    return items
+                end,
             },
             {
                 text = _("說明"),
                 callback = function()
                     UIManager:show(InfoMessage:new{
-                        text = _("字形只改內容，書名與檔名永不轉換。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。保留雙向快取後，切換簡繁會即時套用。"),
+                        text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                         timeout = 8,
                     })
                 end,
@@ -1473,7 +1820,7 @@ function Qimao:addToMainMenu(menu_items)
     }
 end
 
--- 把「簡繁轉換」放進月讀的閱讀快捷面板（沿用月讀內建的 translate 圖示）
+-- 把「翻譯」放進月讀的閱讀快捷面板（沿用月讀內建的 translate 圖示）
 function Qimao:hookPanel()
     local ok, Panel = pcall(require, "features.ime.panel")
     if not ok or type(Panel) ~= "table" or type(Panel.actions) ~= "function" then return false end
@@ -1484,22 +1831,28 @@ function Qimao:hookPanel()
         local list = orig()
         list[#list + 1] = {
             id = "s2t_switch",
-            title = _("簡繁轉換"),
+            title = _("翻譯"),
             icon = "translate",
             scope = "reader",
-            active = function() return (tonumber(plugin:readCfg().s2t) or 0) ~= 0 end,
+            active = function() return plugin:targetLang() ~= "" end,
             run = function(ctx)
+                -- 快捷面板只做三態循環：原文 → 繁體中文 → 简体中文 → 原文
+                local cur = plugin:targetLang()
+                local next_lang
+                if cur == "" then next_lang = "zh-Hant"
+                elseif cur == "zh-Hant" then next_lang = "zh-Hans"
+                elseif cur == "zh-Hans" then next_lang = ""
+                else next_lang = "zh-Hant" end
+                plugin:setLang(next_lang)
                 local c = plugin:readCfg()
-                c.s2t = (tonumber(c.s2t) == 1) and 2 or 1
-                plugin:writeCfg(c)
                 local epub = plugin:currentEpub()
                 local dir = (not epub) and plugin:currentDir() or nil
-                if epub or dir then
+                local name = (next_lang == "" and _("原文")) or LANG_NAME[next_lang] or next_lang
+                if next_lang ~= "" and (epub or dir) then
                     plugin:runMoonJob(epub and "epub" or "dir", epub or dir, c)
                 else
                     UIManager:show(InfoMessage:new{
-                        text = T(_("已切換為%1，請先開啟一本書。"),
-                            c.s2t == 1 and _("簡轉繁") or _("繁轉簡")),
+                        text = T(_("目標語言：%1"), name),
                         timeout = 3,
                     })
                 end
@@ -1529,13 +1882,14 @@ end
 
 function Qimao:autoConvertDir(dir, cfg)
     if type(dir) ~= "string" then return 0 end
-    local mode = tonumber(cfg.s2t) or 0
-    local kv = parseKv(dir .. "/" .. MARKER)
-    if kv and kv.s2t ~= nil then mode = tonumber(kv.s2t) or 0 end
-    if mode == 1 or mode == 2 then
+    local target = self:targetLang(cfg)
+    if target == "" then return 0 end
+    local online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""))
+    if not online then
+        local mode = (target == "zh-Hant") and 1 or 2
         local sample = self:chapterSample(dir)
         if sample and self:textMatchesTarget(sample, mode) then
-            local stamp = mode * 100 + (tonumber(cfg.quotes) or 0) * 10 + (tonumber(cfg.halfwidth) or 0)
+            local stamp = self:stampOf(cfg)
             local maxidx = 0
             local okL, iterL, nameL = pcall(lfs.dir, dir)
             if okL then
@@ -1549,10 +1903,36 @@ function Qimao:autoConvertDir(dir, cfg)
             return 0
         end
     end
-    local ok, n = pcall(self.convertDirBlocking, self, dir, {
-        s2t = mode, clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
+    local job_cfg = {
+        lang = target, s2t = tonumber(cfg.s2t) or 0,
+        clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
-    })
+    }
+    if online then
+        -- 翻譯要聯網，唔可以喺 UI tick 度做，交俾 worker
+        if self._tr_busy == dir then return 0 end
+        self._tr_busy = dir
+        local okJ, Job = pcall(require, "workers.job")
+        if okJ and type(Job) == "table" then
+            Job.run(function()
+                return { n = self:convertDirBlocking(dir, job_cfg) or 0 }
+            end, {
+                name = "s2t.translate",
+                kind = "heavy",
+                on_done = function(res)
+                    self._tr_busy = nil
+                    if res and (res.n or 0) > 0 then pcall(self.reloadCurrent, self) end
+                end,
+                on_failed = function(err)
+                    self._tr_busy = nil
+                    logger.warn("s2t: translate chapter failed", tostring(err))
+                end,
+            })
+            return 0
+        end
+        self._tr_busy = nil
+    end
+    local ok, n = pcall(self.convertDirBlocking, self, dir, job_cfg)
     if not ok then
         logger.warn("s2t: auto dir failed", n)
         return 0
@@ -1563,7 +1943,7 @@ function Qimao:autoConvertDir(dir, cfg)
     return n or 0
 end
 
--- 背景監看：不論章節書或本地 EPUB，只要開啟的書不是目標字形就自動轉換
+-- 背景監看：不論章節書或本地 EPUB，只要開啟的書不是目標語言就自動轉換
 function Qimao:startAutoWatch()
     if self._watching then return end
     self._watching = true

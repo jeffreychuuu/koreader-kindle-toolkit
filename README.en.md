@@ -5,7 +5,7 @@ English ｜ [繁體中文](README.md)
 Two tools for Kindle + KOReader:
 
 1. **KFX / AZW3 → EPUB batch conversion** — the Mac does the CPU work; the Kindle only supplies its catalog and, when needed, its keys.
-2. **KOReader plugin `簡繁轉換` (Chinese script conversion)** — on-device Simplified↔Traditional conversion, punctuation normalisation and style cleanup for chapter-type sources (Qimao, Fanqie, Legado…) and local EPUBs. Book titles and filenames are never changed.
+2. **KOReader plugin `翻譯` (translate)** — converts chapter-type sources (Qimao, Fanqie, Legado…) and local EPUBs into a target language: Simplified↔Traditional uses the bundled offline dictionary, other languages go through Edge. Includes punctuation and style cleanup. Book titles and filenames are never changed.
 
 > Use this only with books you own. The project ships no DRM-cracking code; DRM-protected books need your own device keys and you are responsible for local law.
 
@@ -27,7 +27,7 @@ koreader-kindle-toolkit/
 │   ├── azw3_batch.py         # AZW3 → EPUB via KindleUnpack
 │   └── dedupe_docs.py        # duplicate detection (reports by default)
 └── plugins/
-    └── s2t.koplugin/         # KOReader plugin: script conversion
+    └── translate.koplugin/   # KOReader plugin: translate
 ```
 
 ---
@@ -82,7 +82,7 @@ python3 scripts/dedupe_docs.py --apply  # delete the extra copies
 ### Install
 
 ```sh
-cp -R plugins/s2t.koplugin /Volumes/Kindle/koreader/plugins/
+cp -R plugins/translate.koplugin /Volumes/Kindle/koreader/plugins/
 # restart KOReader
 ```
 
@@ -153,4 +153,4 @@ More detail: [`SKILL.md`](SKILL.md).
 
 ## License
 
-MIT for the code. `s2t.koplugin` depends on moon/月读 (GPL-3.0) for its `workers` modules and the `opencc.sqlite3` dictionary — respect that license when redistributing.
+MIT for the code. `translate.koplugin` depends on moon/月读 (GPL-3.0) for its `workers` modules and the `opencc.sqlite3` dictionary — respect that license when redistributing.

@@ -5,7 +5,7 @@
 給 Kindle + KOReader 用的一組工具：
 
 1. **KFX / AZW3 → EPUB 批量轉換**：用 Mac 的算力轉檔，Kindle 只負責提供書目與（必要時）金鑰。
-2. **KOReader 插件 `簡繁轉換`**：在機上為網絡書（七貓、番茄、Legado 等）與本地 EPUB 做簡繁、標點、排版處理，書名與檔名永不改動。
+2. **KOReader 插件 `翻譯`**：在機上把網絡書（七貓、番茄、Legado 等）與本地 EPUB 轉成目標語言 —— 中文簡繁用內建詞表離線處理，其他語言用 Edge 線上翻譯；另含標點、排版處理。書名與檔名永不改動。
 
 > 只適用於你**自己購買或合法擁有**的書。本專案不含任何 DRM 破解零件；遇到有 DRM 的書需要你自己的裝置金鑰，請自行確認當地法律。
 
@@ -27,7 +27,7 @@ koreader-kindle-toolkit/
 │   ├── azw3_batch.py         # AZW3 → EPUB（KindleUnpack）
 │   └── dedupe_docs.py        # 重複書偵測（預設只報告）
 └── plugins/
-    └── s2t.koplugin/         # KOReader 插件：簡繁轉換
+    └── translate.koplugin/   # KOReader 插件：翻譯
         ├── _meta.lua
         └── main.lua
 ```
@@ -90,7 +90,7 @@ python3 scripts/dedupe_docs.py --apply  # 確定要刪才加
 ### 安裝
 
 ```sh
-cp -R plugins/s2t.koplugin /Volumes/Kindle/koreader/plugins/
+cp -R plugins/translate.koplugin /Volumes/Kindle/koreader/plugins/
 # 重開 KOReader
 ```
 
@@ -161,4 +161,4 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 
 ## 授權
 
-程式碼以 MIT 授權釋出。`s2t.koplugin` 依賴月讀（GPL-3.0）提供的 `workers` 模組與 `opencc.sqlite3` 詞表，使用與再散布時請遵守其授權。
+程式碼以 MIT 授權釋出。`translate.koplugin` 依賴月讀（GPL-3.0）提供的 `workers` 模組與 `opencc.sqlite3` 詞表，使用與再散布時請遵守其授權。
