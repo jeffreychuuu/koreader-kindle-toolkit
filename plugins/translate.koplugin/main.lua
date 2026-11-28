@@ -563,13 +563,16 @@ function Qimao:installHooks()
 end
 
 function Qimao:stampOf(cfg)
-    local base = (tonumber(cfg.s2t) or 0) * 100 + (tonumber(cfg.quotes) or 0) * 10 + (tonumber(cfg.halfwidth) or 0)
-    if tonumber(cfg.force_online) == 1 then base = base + 7000000 end
-    local lang = tostring(cfg.lang or "")
-    if lang == "" then return base end
+    -- 影響輸出的所有設定都要入 stamp，否則切換後會誤用舊快取
+    local flags = (tonumber(cfg.s2t) or 0) * 16
+        + (tonumber(cfg.quotes) or 0) * 8
+        + (tonumber(cfg.halfwidth) or 0) * 4
+        + (tonumber(cfg.clean) or 0) * 2
+        + (tonumber(cfg.force_online) or 0)
     local h = 0
+    local lang = tostring(cfg.lang or "")
     for i = 1, #lang do h = (h * 37 + lang:byte(i)) % 100000 end
-    return base + h * 1000
+    return h * 1000 + flags
 end
 
 -- ── 翻譯 ────────────────────────────────────────────────
@@ -893,8 +896,7 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
     table.sort(files, function(a, b)
         return (tonumber(a:match("%d+")) or 0) < (tonumber(b:match("%d+")) or 0)
     end)
-    local stamp = (tonumber(mode) or 0) * 100 + quotes * 10 + halfwidth
-    if online then stamp = self:stampOf(cfg) end
+    local stamp = self:stampOf(cfg)
     local marker = dir .. "/" .. MODEFILE
     local cur_stamp, cur_max = readMarker(marker)
     local full = (cur_stamp ~= stamp)
