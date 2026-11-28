@@ -166,6 +166,7 @@ function Qimao:autoPrepare(file)
     local dir = file:match("^(.*)/[^/]+$")
     if not dir then return end
     if self:targetLang(cfg) == "" then return end
+    if not self:dirNeedsWork(dir, cfg) then return end
 
     local key = pathKey(dir)
     if Jobs.isStarting(key) then return end
@@ -467,9 +468,14 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
         local path = dir .. "/" .. files[i]
         local skip = false
         if not full and cur_stamp == stamp and idx <= max_idx then
-            -- 檔案比標記新 → 月讀更新過內容，要重做
+            -- 檔案比標記新 → 月讀更新過內容，要重做；
+            -- 否則仍要確認內容已達標（舊標記可能漏過章節）
             local file_mtime = lfs.attributes(path, "modification") or 0
-            if file_mtime <= marker_mtime then skip = true end
+            if file_mtime <= marker_mtime then
+                if mode == 0 or self:fileMatchesScript(path, mode, file_mtime) then
+                    skip = true
+                end
+            end
         end
         if skip then
             -- 已處理過，且設定未變
@@ -1345,10 +1351,41 @@ function Qimao:needsOnline(kind, path, cfg)
 end
 
 -- 章節書是否仍有工作：設定變了，或有新章節（idx 大於已處理的最大值）
+-- 單一檔案內容是否已是目標字形（以 mtime 快取，避免每次重讀）
+function Qimao:fileMatchesScript(path, mode, mtime)
+    self._script_cache = self._script_cache or {}
+    local key = path .. "|" .. tostring(mtime) .. "|" .. tostring(mode)
+    local hit = self._script_cache[key]
+    if hit ~= nil then return hit end
+    local f = io.open(path, "rb")
+    local data = f and (f:read(4096) or "") or ""
+    if f then f:close() end
+    local value = self:textMatchesTarget(data, mode)
+    self._script_cache[key] = value
+    return value
+end
+
 function Qimao:dirNeedsWork(dir, cfg)
-    local work = Chapter.needsWork(self, dir, cfg)
-    if not work then logger.info("translate: no new chapters, skip", dir) end
-    return work
+    if Chapter.needsWork(self, dir, cfg) then return true end
+    -- 舊標記可能漏掉某些章節（例如先下載、後被標記跳過），逐章用內容確認
+    local target = self:targetLang(cfg)
+    local mode = (target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0
+    if mode == 0 then
+        logger.info("translate: no new chapters, skip", dir)
+        return false
+    end
+    for _i, name in ipairs(Fs.listDir(dir)) do
+        if name:match("^%d+%.html$") then
+            local path = dir .. "/" .. name
+            local mtime = Fs.attributes(path, "modification") or 0
+            if not self:fileMatchesScript(path, mode, mtime) then
+                logger.info("translate: chapter not yet converted", name)
+                return true
+            end
+        end
+    end
+    logger.info("translate: no new chapters, skip", dir)
+    return false
 end
 
 function Qimao:autoConvertDir(dir, cfg)
