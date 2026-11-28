@@ -1989,6 +1989,9 @@ function Qimao:addToMainMenu(menu_items)
                 end
             end
             if inst.updateItems then inst:updateItems() end
+            -- 這版 KOReader 的子選單是獨立實例，換表無效：直接關閉選單，
+            -- 下次開啟時 build_items() 會重新組裝（標點設定即會消失／出現）
+            if inst.closeMenu then inst:closeMenu() end
         end)
         dbg("refresh_after_lang ok=%s err=%s", tostring(ok), tostring(err))
     end
