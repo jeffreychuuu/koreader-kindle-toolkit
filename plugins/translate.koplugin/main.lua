@@ -415,6 +415,7 @@ function Qimao:restoreDir(dir)
         end
     end
     os.remove(dir .. "/" .. MODEFILE)
+    self:setAppliedLang("dir", dir, nil)
     return n
 end
 
@@ -760,6 +761,7 @@ function Qimao:restoreEpubFile(path)
     os.remove(path)
     os.rename(orig, path)
     os.remove(P.ctmode)
+    self:setAppliedLang("epub", path, nil)
     for _idx, f in ipairs({ P.s2t, P.s2t_stamp, P.t2s, P.t2s_stamp }) do
         os.remove(f)
     end
@@ -946,6 +948,9 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
     end
     if done_n > 0 or cur_stamp ~= stamp then
         writeMarker(marker, stamp, max_idx)
+    end
+    if done_n > 0 then
+        self:setAppliedLang("dir", dir, target)
     end
     return done_n
 end
@@ -1325,6 +1330,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         os.rename(tmp, path)
     end
     writeNum(P.ctmode, stamp)
+    self:setAppliedLang("epub", path, target)
     if failed_total > 0 then
         logger.warn("s2t: book translated with gaps", tostring(failed_total))
         UIManager:show(Notification:new{
@@ -1781,6 +1787,9 @@ function Qimao:clearLang(lang)
             existed = existed or lfs.attributes(P.t2s, "mode") == "file"
             os.remove(P.t2s); os.remove(P.t2s_stamp)
         end
+        if self:appliedLang("epub", epub) == lang then
+            self:setAppliedLang("epub", epub, nil)
+        end
         UIManager:show(InfoMessage:new{
             text = existed and T(_("已清除%1快取，下次轉換會重新產生。"), name)
                 or T(_("沒有%1快取可清除。"), name),
@@ -1796,6 +1805,9 @@ function Qimao:clearLang(lang)
     local jsonl = dir .. "/tr-" .. lang .. ".jsonl"
     local existed = lfs.attributes(jsonl, "mode") == "file"
     os.remove(jsonl)
+    if self:appliedLang("dir", dir) == lang then
+        self:setAppliedLang("dir", dir, nil)
+    end
     local n = self:restoreDir(dir)
     if n > 0 then self:reloadCurrent() end
     UIManager:show(InfoMessage:new{
@@ -1819,6 +1831,7 @@ function Qimao:clearAllTr()
                 end
             end
         end
+        self:setAppliedLang("epub", epub, nil)
         UIManager:show(InfoMessage:new{
             text = n > 0 and T(_("已清除 %1 個翻譯快取檔。"), n) or _("沒有翻譯快取可清除。"),
             timeout = 3,
@@ -2206,6 +2219,33 @@ function Qimao:sessionBookLanguage()
     return nil
 end
 
+-- 記錄「這本書上一次套用了哪個目標語言」。
+-- metadata 永遠是原始的，單靠它無法知道內文被轉過，會誤判「已經是目標語言」。
+function Qimao:appliedLangFile(kind, path)
+    if kind == "epub" then
+        return self:epubPaths(path).dir .. "/applied_lang"
+    end
+    return path .. "/applied_lang"
+end
+
+function Qimao:appliedLang(kind, path)
+    local f = io.open(self:appliedLangFile(kind, path), "r")
+    if not f then return "" end
+    local value = (f:read("*a") or ""):gsub("%s+$", "")
+    f:close()
+    return value
+end
+
+function Qimao:setAppliedLang(kind, path, lang)
+    local file = self:appliedLangFile(kind, path)
+    if lang == nil or lang == "" then
+        os.remove(file)
+        return
+    end
+    local f = io.open(file, "w")
+    if f then f:write(lang, "\n"); f:close() end
+end
+
 -- 書本是否已等於目標語言。
 -- 繁／簡不可信 metadata（轉換後 OPF 仍是舊的 dc:language），要看現在的內容；
 -- 其他語言沒有可靠偵測方法，才用 metadata 比對。
@@ -2213,6 +2253,13 @@ function Qimao:alreadyTargetLang(kind, path, cfg)
     cfg = cfg or self:readCfg()
     local target = self:targetLang(cfg)
     if target == "" then return false end
+
+    local applied = self:appliedLang(kind, path)
+    if applied ~= "" then
+        local same = applied == target
+        logger.info("s2t: applied language", applied, "target", target, same and "same" or "differs")
+        return same
+    end
 
     if Trans.isScriptTarget(target) then
         local mode = (target == "zh-Hant") and 1 or 2
