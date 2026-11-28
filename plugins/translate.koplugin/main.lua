@@ -52,6 +52,18 @@ local function pathKey(path)
 end
 
 
+-- ── 診斷記錄（寫入 koreader/translate-debug.log，方便排查）─────
+local DEBUG_LOG = DataStorage:getDataDir() .. "/translate-debug.log"
+
+local function dbg(fmt, ...)
+    local msg = select("#", ...) > 0 and string.format(fmt, ...) or fmt
+    logger.info("s2t: " .. msg)
+    local f = io.open(DEBUG_LOG, "a")
+    if not f then return end
+    f:write(os.date("%m-%d %H:%M:%S "), msg, "\n")
+    f:close()
+end
+
 local Qimao = WidgetContainer:extend{
     name = "s2t",
     is_doc_only = false,
@@ -454,8 +466,8 @@ function Qimao:autoPrepareEpub(file, cfg)
     local stamp = self:stampOf(cfg)
     local P = self:epubPaths(file)
     local done = readNum(P.ctmode)
-    logger.info("s2t: autoPrepareEpub", file, "stamp=" .. tostring(stamp), "ctmode=" .. tostring(done),
-        "lang=" .. tostring(cfg.lang), "s2t=" .. tostring(cfg.s2t))
+    dbg("autoPrepareEpub ctmode=%s stamp=%s lang=%s s2t=%s", tostring(done), tostring(stamp),
+        tostring(cfg.lang), tostring(cfg.s2t))
     if done == stamp then
         logger.info("s2t: epub already converted, skip", file)
         return
@@ -489,7 +501,7 @@ end
 
 function Qimao:autoPrepare(file)
     local cfg = self:readCfg()
-    logger.info("s2t: autoPrepare", tostring(file), "auto=" .. tostring(cfg.auto))
+    dbg("autoPrepare file=%s auto=%s", tostring(file), tostring(cfg.auto))
     if tonumber(cfg.auto) ~= 1 then return end
     if type(file) ~= "string" then return end
     if isEpubPath(file) and not file:find("/.moon/cache/", 1, true) then
@@ -1449,7 +1461,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         UIManager:show(Notification:new{ text = text, timeout = 2 })
     end
 
-    logger.info("s2t: runMoonJob", kind, "quiet=" .. tostring(quiet), "online=" .. tostring(online))
+    dbg("runMoonJob kind=%s quiet=%s online=%s", tostring(kind), tostring(quiet), tostring(online))
     local spec = {
         key = "s2t\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
         kind = "convert",
@@ -1532,7 +1544,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
     local okStart, errStart, task, why
     if okE and type(Tasks) == "table" and Tasks.enqueue then
         task, why = Tasks.enqueue(spec)
-        logger.info("s2t: enqueue", tostring(task and "ok" or tostring(why)))
+        dbg("enqueue result=%s", tostring(task and "ok" or tostring(why)))
         if task then
             okStart, errStart = pcall(Dialog.follow, task)
         else
@@ -1548,6 +1560,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         okStart, errStart = pcall(Dialog.start, spec)
     end
     if not okStart then
+        dbg("dialog failed: %s", tostring(errStart))
         logger.warn("s2t: task dialog start failed:", tostring(errStart))
         UIManager:show(InfoMessage:new{
             text = T(_("無法啟動轉換：%1"), tostring(errStart)),
@@ -1941,6 +1954,7 @@ function Qimao:addToMainMenu(menu_items)
         {
             text = _("測試進度視窗"),
             callback = function()
+                local okRun, errRun = pcall(function()
                 local okP, PD = pcall(require, "ui.themes.widgets.progress_dialog")
                 if not okP or type(PD) ~= "table" then
                     UIManager:show(InfoMessage:new{
@@ -1958,6 +1972,13 @@ function Qimao:addToMainMenu(menu_items)
                 dialog:show()
                 pcall(function() dialog:set(_("測試中"), 40) end)
                 UIManager:scheduleIn(5, function() pcall(function() dialog:close() end) end)
+                end)
+                dbg("test progress dialog: %s", okRun and "shown" or tostring(errRun))
+                if not okRun then
+                    UIManager:show(InfoMessage:new{
+                        text = T(_("測試視窗失敗：%1"), tostring(errRun)), timeout = 6,
+                    })
+                end
             end,
         },
         {
@@ -2174,6 +2195,7 @@ end
 
 function Qimao:init()
     CURRENT = self
+    dbg("init (plugin loaded)")
     self.ui.menu:registerToMainMenu(self)
     local okp, hooked = pcall(self.hookPanel, self)
     if not okp or not hooked then
