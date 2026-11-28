@@ -10,31 +10,16 @@ local T = require("ffi/util").template
 local logger = require("logger")
 local ffiutil = require("ffi/util")
 
-local CONFIG = DataStorage:getDataDir() .. "/translate.cfg"
-local CONFIG_OLD = DataStorage:getDataDir() .. "/s2t.cfg"
 local CACHE = DataStorage:getDataDir() .. "/.moon/cache"
 local MARKER = ".typography"
 local MODEFILE = ".applied_mode"
-local DICT = DataStorage:getDataDir() .. "/plugins/book.koplugin/features/ime/opencc.sqlite3"
 
 local Trans = require("translate")
+local Cfg = require("config")
+local Conv = require("convert")
 
-local DEFAULTS = { s2t = 1, lang = "", force_online = 0, clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
-
--- 語言選單：值 → 顯示名
-local LANGS = {
-    { code = "zh-Hant", name = _("繁體中文") },
-    { code = "zh-Hans", name = _("简体中文") },
-    { code = "en", name = _("English") },
-    { code = "ja", name = _("日本語") },
-    { code = "ko", name = _("한국어") },
-    { code = "fr", name = _("Français") },
-    { code = "de", name = _("Deutsch") },
-    { code = "es", name = _("Español") },
-    { code = "ru", name = _("Русский") },
-}
-local LANG_NAME = {}
-for _i, item in ipairs(LANGS) do LANG_NAME[item.code] = item.name end
+local LANGS = Cfg.LANGS
+local LANG_NAME = Cfg.LANG_NAME
 
 local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 
@@ -72,69 +57,28 @@ local Qimao = WidgetContainer:extend{
     is_doc_only = false,
 }
 
--- ── 設定 ────────────────────────────────────────────────
-local function parseKv(path)
-    local out = {}
-    local f = io.open(path, "r")
-    if not f then return nil end
-    for line in f:lines() do
-        local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
-        if k and v then out[k] = tonumber(v) or v end
-    end
-    f:close()
-    return out
-end
-
+-- ── 設定（委派 config.lua）─────────────────────────────
 function Qimao:readCfg()
-    local cfg = {}
-    for k, v in pairs(DEFAULTS) do cfg[k] = v end
-    local got = parseKv(CONFIG)
-    if not got and CONFIG_OLD ~= CONFIG then
-        -- 由舊版 s2t.cfg 遷移（一次）
-        got = parseKv(CONFIG_OLD)
-        if got then
-            for k, v in pairs(got) do if cfg[k] ~= nil then cfg[k] = v end end
-            pcall(self.writeCfg, self, cfg)
-            return cfg
-        end
-    end
-    if got then for k, v in pairs(got) do if cfg[k] ~= nil then cfg[k] = v end end end
-    return cfg
+    return Cfg.read()
 end
 
 function Qimao:writeCfg(cfg)
-    local f = io.open(CONFIG, "w")
-    if not f then return false end
-    local lang = type(cfg.lang) == "string" and cfg.lang or ""
-    f:write(string.format(
-        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
-        cfg.auto or 0, cfg.s2t or 0, lang, cfg.force_online or 0, cfg.clean or 0, cfg.quotes or 0,
-        cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
-    f:close()
-    return true
+    return Cfg.write(cfg)
 end
 
--- 目標語言：新欄位 lang 優先，未設定時沿用舊 s2t（1=繁 2=簡）
 function Qimao:targetLang(cfg)
-    cfg = cfg or self:readCfg()
-    local lang = cfg.lang
-    if type(lang) == "string" and lang ~= "" then return lang end
-    local n = tonumber(cfg.s2t) or 0
-    if n == 1 then return "zh-Hant" end
-    if n == 2 then return "zh-Hans" end
-    return ""
+    return Cfg.targetLang(cfg or self:readCfg())
+end
+
+function Qimao:stampOf(cfg)
+    return Cfg.stampOf(cfg)
 end
 
 function Qimao:setLang(lang)
-    local cfg = self:readCfg()
-    cfg.lang = lang or ""
-    if cfg.lang == "zh-Hant" then cfg.s2t = 1
-    elseif cfg.lang == "zh-Hans" then cfg.s2t = 2
-    else cfg.s2t = 0 end
-    self:writeCfg(cfg)
+    Cfg.setLang(lang)
+    -- 改完語言唔好即刻重譯正在看的書，等重開書或用「立即翻譯」
     for k in pairs(BUSY) do BUSY[k] = nil end
     for k in pairs(BUSY_SINCE) do BUSY_SINCE[k] = nil end
-    -- 改完語言唔好即刻重譯正在看的書，等重開書或用「立即轉換」
     local ui = CURRENT and CURRENT.ui
     local file = ui and ui.document and ui.document.file
     if type(file) == "string" then
@@ -143,195 +87,13 @@ function Qimao:setLang(lang)
     end
 end
 
--- ── OpenCC 詞表 ─────────────────────────────────────────
-local dict, dict_max
-
-local function openDict()
-    if dict then return dict end
-    if lfs.attributes(DICT, "mode") ~= "file" then return nil end
-    local ok, conn = pcall(require("lua-ljsqlite3/init").open, DICT, "ro")
-    if not ok or not conn then return nil end
-    dict, dict_max = conn, {}
-    local stmt = conn:prepare("SELECT k, v FROM meta WHERE k IN ('s2t_max','t2s_max')")
-    for row in stmt:rows() do dict_max[row[1]:sub(1, 3)] = tonumber(row[2]) end
-    stmt:close()
-    return dict
+-- ── 轉換（委派 convert.lua）────────────────────────────
+function Qimao:scriptCounts(text)
+    return Conv.scriptCounts(text)
 end
 
-local function chars(s)
-    local out, i = {}, 1
-    while i <= #s do
-        local b = s:byte(i)
-        local n = 1
-        if b >= 0xF0 then n = 4
-        elseif b >= 0xE0 then n = 3
-        elseif b >= 0xC0 then n = 2 end
-        out[#out + 1] = s:sub(i, i + n - 1)
-        i = i + n
-    end
-    return out
-end
-
-local function lookup(tbl, keys)
-    local map = {}
-    local conn = openDict()
-    if not conn then return map end
-    local CHUNK = 500
-    for first = 1, #keys, CHUNK do
-        local last = math.min(#keys, first + CHUNK - 1)
-        local stmt = conn:prepare("SELECT k, v FROM " .. tbl .. " WHERE k IN (?"
-            .. string.rep(",?", last - first) .. ")")
-        for i = first, last do stmt:bind1(i - first + 1, keys[i]) end
-        for row in stmt:rows() do map[row[1]] = row[2] end
-        stmt:close()
-    end
-    return map
-end
-
-local function convertText(text, tbl)
-    local cs = chars(text)
-    local max = (dict_max and dict_max[tbl]) or 2
-    local keys, seen = {}, {}
-    for i = 1, #cs do
-        for j = i, math.min(#cs, i + max - 1) do
-            local key = table.concat(cs, "", i, j)
-            if not seen[key] then seen[key] = true; keys[#keys + 1] = key end
-        end
-    end
-    local map = lookup(tbl, keys)
-    local out, i = {}, 1
-    while i <= #cs do
-        local hit, len
-        for n = math.min(max, #cs - i + 1), 2, -1 do
-            local cand = table.concat(cs, "", i, i + n - 1)
-            if map[cand] then hit, len = map[cand], n; break end
-        end
-        if not hit then hit, len = map[cs[i]] or cs[i], 1 end
-        out[#out + 1] = hit
-        i = i + len
-    end
-    return table.concat(out)
-end
-
--- 逐個文字節點轉換
-local function convertMarkup(html, tbl)
-    return (html:gsub(">([^<]+)<", function(text)
-        if not text:find("[\128-\255]") then return nil end
-        return ">" .. convertText(text, tbl) .. "<"
-    end))
-end
-
--- 引號轉換：大陸 “” ‘’ ↔ 台港 「」 『』
-local function isCJK(ch)
-    if not ch then return false end
-    local b = ch:byte(1)
-    return b ~= nil and b >= 0xE2 and b <= 0xEF
-end
-
-local function isDigit(ch)
-    return ch ~= nil and ch:match("^%d$") ~= nil
-end
-
-local function convertQuotesText(text, direction)
-    local cs = chars(text)
-    local out, i = {}, 1
-    while i <= #cs do
-        local ch = cs[i]
-        if ch == "\226\128\166" then                    -- …
-            local j = i
-            while cs[j + 1] == ch do j = j + 1 end
-            out[#out + 1] = (direction == 1) and "\226\128\166" or "\226\128\166\226\128\166"
-            i = j + 1
-        elseif ch == "\226\128\148" then                -- —
-            local j = i
-            while cs[j + 1] == ch do j = j + 1 end
-            if direction == 1 then
-                out[#out + 1] = ch
-            elseif isDigit(cs[i - 1]) and isDigit(cs[j + 1]) then
-                out[#out + 1] = ch                          -- 數字範圍 1990—2000 不動
-            else
-                out[#out + 1] = ch .. ch
-            end
-            i = j + 1
-        else
-            if direction == 1 then
-                if ch == "\226\128\156" then ch = "\227\128\140"
-                elseif ch == "\226\128\157" then ch = "\227\128\141"
-                elseif ch == "\226\128\152" and isCJK(cs[i + 1]) then ch = "\227\128\142"
-                elseif ch == "\226\128\153" and isCJK(cs[i - 1]) then ch = "\227\128\143"
-                end
-            else
-                if ch == "\227\128\140" then ch = "\226\128\156"
-                elseif ch == "\227\128\141" then ch = "\226\128\157"
-                elseif ch == "\227\128\142" then ch = "\226\128\152"
-                elseif ch == "\227\128\143" then ch = "\226\128\153"
-                end
-            end
-            out[#out + 1] = ch
-            i = i + 1
-        end
-    end
-    return table.concat(out)
-end
-
--- 半形標點轉全形：只在中文旁邊轉，避免破壞英文、數字（3.14、1,000、O’Brien）
-local HALF_TO_FULL = {
-    [","] = "，", ["."] = "。", ["?"] = "？", ["!"] = "！",
-    [":"] = "：", [";"] = "；", ["("] = "（", [")"] = "）",
-}
-
-local function isAsciiAlnum(ch)
-    return ch ~= nil and ch:match("^[%%w]$") ~= nil
-end
-
-local function convertHalfwidthText(text)
-    local cs = chars(text)
-    local out, i = {}, 1
-    while i <= #cs do
-        local ch = cs[i]
-        local prev, nxt = cs[i - 1], cs[i + 1]
-        if ch == "." and cs[i + 1] == "." and cs[i + 2] == "."
-            and (isCJK(prev) or isCJK(cs[i + 3])) then
-            out[#out + 1] = "\226\128\166"
-            i = i + 3
-        else
-            local full = HALF_TO_FULL[ch]
-            if full and (isCJK(prev) or isCJK(nxt))
-                and not (isAsciiAlnum(prev) and isAsciiAlnum(nxt)) then
-                out[#out + 1] = full
-            else
-                out[#out + 1] = ch
-            end
-            i = i + 1
-        end
-    end
-    return table.concat(out)
-end
-
-local function convertHalfwidthMarkup(html)
-    return (html:gsub(">([^<]+)<", function(text)
-        if text:find("[,%.%?!:;%(%)]") then
-            return ">" .. convertHalfwidthText(text) .. "<"
-        end
-        return nil
-    end))
-end
-
-local function convertQuotesMarkup(html, direction)
-    return (html:gsub(">([^<]+)<", function(text)
-        if not text:find("[\128-\255]") then return nil end
-        return ">" .. convertQuotesText(text, direction) .. "<"
-    end))
-end
-
-local function cleanMarkup(html)
-    html = html:gsub('%sstyle="[^"]*"', "")
-    html = html:gsub("%sstyle='[^']*'", "")
-    html = html:gsub("</?font[^>]*>", "")
-    html = html:gsub("<br%s*/?>(%s*<br%s*/?>)+", "</p><p>")
-    html = html:gsub("<p[^>]*>%s*</p>", "")
-    html = html:gsub("&nbsp;", " ")
-    return html
+function Qimao:textMatchesTarget(text, target)
+    return Conv.matchesScript(text, target)
 end
 
 -- ── 目錄工具 ─────────────────────────────────────────────
@@ -740,11 +502,11 @@ function Qimao:convertEpubFile(path, cfg)
                 local texty = low:match("%.x?html$") or low:match("%.ncx$")
                     or low:match("%.opf$") or low:match("%.xml$")
                 if texty then
-                    if clean == 1 then data = cleanMarkup(data) end
-                    if mode == 1 then data = convertMarkup(data, "s2t")
-                    elseif mode == 2 then data = convertMarkup(data, "t2s") end
-                    if quotes == 1 then data = convertQuotesMarkup(data, mode == 2 and 2 or 1) end
-                    if halfwidth == 1 then data = convertHalfwidthMarkup(data) end
+                    if clean == 1 then data = Conv.clean(data) end
+                    if mode == 1 then data = Conv.convert(data, "s2t")
+                    elseif mode == 2 then data = Conv.convert(data, "t2s") end
+                    if quotes == 1 then data = Conv.quotes(data, mode == 2 and 2 or 1) end
+                    if halfwidth == 1 then data = Conv.halfwidth(data) end
                 end
                 wr:setZipCompression(entry.path == "mimetype" and "store" or "deflate")
                 wr:addFileFromMemory(entry.path, data, mtime)
@@ -924,7 +686,7 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
                 local html = f:read("*a") or ""
                 f:close()
                 if online then
-                    if clean == 1 then html = cleanMarkup(html) end
+                    if clean == 1 then html = Conv.clean(html) end
                     local out_html, _n, err = self:translateHtmlSync(
                         html, target, dir .. "/tr-" .. target .. ".jsonl")
                     if not out_html then
@@ -933,11 +695,11 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
                         html = out_html
                     end
                 else
-                    if clean == 1 then html = cleanMarkup(html) end
-                    if mode == 1 then html = convertMarkup(html, "s2t")
-                    elseif mode == 2 then html = convertMarkup(html, "t2s") end
-                    if quotes == 1 then html = convertQuotesMarkup(html, mode == 2 and 2 or 1) end
-                    if halfwidth == 1 then html = convertHalfwidthMarkup(html) end
+                    if clean == 1 then html = Conv.clean(html) end
+                    if mode == 1 then html = Conv.convert(html, "s2t")
+                    elseif mode == 2 then html = Conv.convert(html, "t2s") end
+                    if quotes == 1 then html = Conv.quotes(html, mode == 2 and 2 or 1) end
+                    if halfwidth == 1 then html = Conv.halfwidth(html) end
                 end
                 local tmp = path .. ".tmp"
                 local out = io.open(tmp, "wb")
@@ -1129,7 +891,7 @@ function Qimao:cleanEpubFile(path)
             local data = rd:extractToMemory(entry.path)
             if data then
                 if entry.path:lower():match("%.x?html$") then
-                    data = cleanMarkup(data)
+                    data = Conv.clean(data)
                     n = n + 1
                 end
                 wr:setZipCompression(entry.path == "mimetype" and "store" or "deflate")
@@ -1160,7 +922,7 @@ function Qimao:cleanDir(dir)
             f:close()
             local out = io.open(path .. ".tmp", "wb")
             if out then
-                out:write(cleanMarkup(html))
+                out:write(Conv.clean(html))
                 out:close()
                 os.remove(path)
                 os.rename(path .. ".tmp", path)
@@ -1318,7 +1080,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                     if online then
                         -- 只譯正文；.ncx / .xml（目錄與 metadata）保持原文
                         if low:match("%.x?html$") then
-                            if clean == 1 then data = cleanMarkup(data) end
+                            if clean == 1 then data = Conv.clean(data) end
                             local out, _n, failed = self:translateHtmlSync(
                                 data, target, self:trCacheFile(P.dir, target))
                             if not out then
@@ -1331,11 +1093,11 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                             data = out
                         end
                     else
-                        if clean == 1 then data = cleanMarkup(data) end
-                        if mode == 1 then data = convertMarkup(data, "s2t")
-                        elseif mode == 2 then data = convertMarkup(data, "t2s") end
-                        if quotes == 1 then data = convertQuotesMarkup(data, mode == 2 and 2 or 1) end
-                        if halfwidth == 1 then data = convertHalfwidthMarkup(data) end
+                        if clean == 1 then data = Conv.clean(data) end
+                        if mode == 1 then data = Conv.convert(data, "s2t")
+                        elseif mode == 2 then data = Conv.convert(data, "t2s") end
+                        if quotes == 1 then data = Conv.quotes(data, mode == 2 and 2 or 1) end
+                        if halfwidth == 1 then data = Conv.halfwidth(data) end
                     end
                 end
                 wr:setZipCompression(entry.path == "mimetype" and "store" or "deflate")
@@ -1494,11 +1256,11 @@ function Qimao:convertDirAsync(dir, cfg, done)
             if f then
                 local html = f:read("*a") or ""
                 f:close()
-                if clean == 1 then html = cleanMarkup(html) end
-                if mode == 1 then html = convertMarkup(html, "s2t")
-                elseif mode == 2 then html = convertMarkup(html, "t2s") end
-                if quotes == 1 then html = convertQuotesMarkup(html, mode == 2 and 2 or 1) end
-                if halfwidth == 1 then html = convertHalfwidthMarkup(html) end
+                if clean == 1 then html = Conv.clean(html) end
+                if mode == 1 then html = Conv.convert(html, "s2t")
+                elseif mode == 2 then html = Conv.convert(html, "t2s") end
+                if quotes == 1 then html = Conv.quotes(html, mode == 2 and 2 or 1) end
+                if halfwidth == 1 then html = Conv.halfwidth(html) end
                 local tmp = path .. ".tmp"
                 local out = io.open(tmp, "wb")
                 if out then
@@ -1555,11 +1317,11 @@ function Qimao:convertEpubAsync(path, cfg, done)
                     local low = entry.path:lower()
                     local texty = low:match("%.x?html$") or low:match("%.ncx$") or low:match("%.xml$")
                     if texty then
-                        if clean == 1 then data = cleanMarkup(data) end
-                        if mode == 1 then data = convertMarkup(data, "s2t")
-                        elseif mode == 2 then data = convertMarkup(data, "t2s") end
-                        if quotes == 1 then data = convertQuotesMarkup(data, mode == 2 and 2 or 1) end
-                        if halfwidth == 1 then data = convertHalfwidthMarkup(data) end
+                        if clean == 1 then data = Conv.clean(data) end
+                        if mode == 1 then data = Conv.convert(data, "s2t")
+                        elseif mode == 2 then data = Conv.convert(data, "t2s") end
+                        if quotes == 1 then data = Conv.quotes(data, mode == 2 and 2 or 1) end
+                        if halfwidth == 1 then data = Conv.halfwidth(data) end
                     end
                     wr:setZipCompression(entry.path == "mimetype" and "store" or "deflate")
                     wr:addFileFromMemory(entry.path, data, mtime)
