@@ -1069,6 +1069,24 @@ function Qimao:epubPaths(path)
     }
 end
 
+-- 數 EPUB 內有多少個 xhtml 檔（只掃目錄，唔解壓），用來做進度分母
+function Qimao:epubTextCount(path)
+    local A = getArchiver()
+    if not A then return 0 end
+    local rd = A.Reader:new{}
+    if not rd:open(path) then return 0 end
+    local n = 0
+    while true do
+        local entry = rd:next()
+        if not entry then break end
+        if entry.mode == "file" and entry.path:lower():match("%.x?html$") then
+            n = n + 1
+        end
+    end
+    rd:close()
+    return n
+end
+
 function Qimao:convertEpubBlocking(path, cfg, progress)
     local A = getArchiver()
     if not A then return nil, "" end
@@ -1133,6 +1151,8 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
 
     local rd = A.Reader:new{}
     if not rd:open(orig) then return nil, "" end
+    local total_text = self:epubTextCount(orig)
+    if progress then progress(0, total_text) end
     local tmp = path .. ".part"
     os.remove(tmp)
     local wr = A.Writer:new{}
@@ -1179,7 +1199,9 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                 wr:setZipCompression(entry.path == "mimetype" and "store" or "deflate")
                 wr:addFileFromMemory(entry.path, data, mtime)
                 count = count + 1
-                if progress and count % 10 == 0 then progress(count, nil) end
+                if progress and (count % 5 == 0 or count == total_text) then
+                    progress(count, total_text)
+                end
             end
         end
     end
