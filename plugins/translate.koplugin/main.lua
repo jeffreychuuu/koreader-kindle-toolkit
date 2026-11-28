@@ -43,6 +43,7 @@ local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 local CURRENT              -- 目前 reader 使用的實例
 local WATCHER_STARTED = false
 local BUSY = {}            -- 已排入工作的檔案，避免重複入隊
+local STARTING = {}        -- 已排定延後啟動的檔案
 
 -- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
 local function pathKey(path)
@@ -481,8 +482,17 @@ function Qimao:autoPrepareEpub(file, cfg)
     end
     logger.info("s2t: auto epub", file)
     if self:needsOnline("epub", file, cfg) then
-        -- 需要 Edge：開進度視窗，使用者可轉背景或取消
-        self:startJob("epub", file, cfg)
+        -- 需要 Edge：等閱讀介面就緒才開視窗（在 showReader hook 內開會被關掉）
+        local key = pathKey(file)
+        if STARTING[key] then return end
+        STARTING[key] = true
+        UIManager:scheduleIn(2, function()
+            STARTING[key] = nil
+            local plugin = CURRENT
+            if not plugin then return end
+            dbg("deferred startJob %s", key)
+            plugin:startJob("epub", key, cfg)
+        end)
         return
     end
     self:runSilentEpub(file, cfg)
@@ -2132,7 +2142,14 @@ function Qimao:autoConvertDir(dir, cfg)
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
     }
     if online then
-        self:startJob("dir", dir, cfg)
+        local key = pathKey(dir)
+        if STARTING[key] then return 0 end
+        STARTING[key] = true
+        UIManager:scheduleIn(2, function()
+            STARTING[key] = nil
+            local plugin = CURRENT
+            if plugin then plugin:startJob("dir", key, cfg) end
+        end)
         return 0
     end
     local ok, n = pcall(self.convertDirBlocking, self, dir, job_cfg)
