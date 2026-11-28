@@ -113,11 +113,12 @@ bidir = 1           # keep one cached copy per language, instant switching
 
 ```
 翻譯
-├ auto convert on open / chapter switch
-├ force Edge translation (ignore the book's declared language)
+├ auto translate on open / chapter switch
 ├ convert this book now
 ├ restore the original text
-├ target language ▸        original / Traditional / Simplified / English / 日本語 / …
+├ translation settings ▸
+│   ├ target language ▸    original / Traditional / Simplified / English / 日本語 / …
+│   └ force Edge translation (ignore the book's declared language)
 ├ punctuation ▸            only shown for Chinese targets
 ├ clean source styles when translating (checkbox)
 ├ re-typeset this book only (no translation)
