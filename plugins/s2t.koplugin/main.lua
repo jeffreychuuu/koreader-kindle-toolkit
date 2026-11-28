@@ -366,6 +366,32 @@ function Qimao:currentDir()
 end
 
 -- 自動模式：在開書／切章前把章節轉好
+-- 自動模式：靜默在背景轉換，不顯示任何對話框
+function Qimao:runSilentEpub(path, cfg)
+    local okJ, Job = pcall(require, "workers.job")
+    if not okJ or type(Job) ~= "table" then
+        local ok = pcall(self.convertEpubBlocking, self, path, cfg)
+        if ok then self:reloadCurrent() end
+        return
+    end
+    self._busy = path
+    Job.run(function()
+        return { n = self:convertEpubBlocking(path, cfg) or 0 }
+    end, {
+        name = "s2t.auto",
+        kind = "heavy",
+        on_done = function(res)
+            self._busy = nil
+            self:reloadCurrent()
+            logger.info("s2t: auto epub done", tostring(res and res.n))
+        end,
+        on_failed = function(err)
+            self._busy = nil
+            logger.warn("s2t: auto epub failed", tostring(err))
+        end,
+    })
+end
+
 function Qimao:autoPrepareEpub(file, cfg)
     local stamp = self:stampOf(cfg)
     local P = self:epubPaths(file)
@@ -377,8 +403,7 @@ function Qimao:autoPrepareEpub(file, cfg)
         return
     end
     logger.info("s2t: auto epub", file)
-    self._busy = file
-    self:runMoonJob("epub", file, cfg)
+    self:runSilentEpub(file, cfg)
 end
 
 function Qimao:autoPrepare(file)
