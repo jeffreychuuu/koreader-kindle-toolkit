@@ -1410,6 +1410,21 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
     end
 
     local plugin = self
+    local last_notice = 0
+    local function notify_progress(count, total)
+        if not quiet then return end
+        local now = os.time()
+        if now - last_notice < 3 then return end
+        last_notice = now
+        local text
+        if total and total > 0 then
+            text = T(_("翻譯中 %1/%2"), tostring(count or 0), tostring(total))
+        else
+            text = T(_("翻譯中 %1"), tostring(count or 0))
+        end
+        UIManager:show(Notification:new{ text = text, timeout = 2 })
+    end
+
     local spec = {
         key = "s2t\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
         kind = "convert",
@@ -1430,7 +1445,10 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
                 name = "s2t.convert",
                 kind = "heavy",
                 on_progress = function(v)
-                    if type(v) == "table" then report(nil, v.count, v.total) end
+                    if type(v) == "table" then
+                        report(nil, v.count, v.total)
+                        notify_progress(v.count, v.total)
+                    end
                 end,
                 on_done = function(res)
                     logger.info("s2t: job done n=", tostring(res and res.n))
