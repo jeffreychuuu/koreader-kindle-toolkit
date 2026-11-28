@@ -1232,6 +1232,17 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         return 0, ""
     end
 
+    -- 目標語言等於原書語言：直接用 .orig 還原，不必（也不必用 Edge 譯回去）
+    local orig_lang = self:epubLanguage(orig)
+    if orig_lang and target ~= "" and Trans.sameLanguage(target, orig_lang) then
+        logger.info("s2t: target equals original language, restoring", orig_lang)
+        if lfs.attributes(orig, "mode") == "file" and copyFile(orig, path) then
+            writeNum(P.ctmode, stamp)
+            self:setAppliedLang("epub", path, target)
+            return 0, ""
+        end
+    end
+
     -- 語言快取：每種語言一份成品 + stamp 記錄（關閉 bidir 時直接寫入原檔）
     -- 當前語言的成品一律保留（「立即翻譯」才不用重做）
     local cache, cache_stamp
