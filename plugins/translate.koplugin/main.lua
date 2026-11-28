@@ -17,7 +17,7 @@ local DICT = DataStorage:getDataDir() .. "/plugins/book.koplugin/features/ime/op
 
 local Trans = require("translate")
 
-local DEFAULTS = { s2t = 1, lang = "", clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
+local DEFAULTS = { s2t = 1, lang = "", force_online = 0, clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
 
 -- 語言選單：值 → 顯示名
 local LANGS = {
@@ -76,9 +76,9 @@ function Qimao:writeCfg(cfg)
     if not f then return false end
     local lang = type(cfg.lang) == "string" and cfg.lang or ""
     f:write(string.format(
-        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
-        cfg.auto or 0, cfg.s2t or 0, lang, cfg.clean or 0, cfg.quotes or 0, cfg.halfwidth or 0,
-        cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
+        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
+        cfg.auto or 0, cfg.s2t or 0, lang, cfg.force_online or 0, cfg.clean or 0, cfg.quotes or 0,
+        cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
     f:close()
     return true
 end
@@ -344,9 +344,10 @@ local function copyFile(src, dst)
 end
 
 -- 逐檔轉換：mode 改變時全部由 .orig 重建；否則只處理未有 .orig 的新章節
-function Qimao:ensureDir(dir, mode, clean, quotes, halfwidth, keep_orig, lang)
+function Qimao:ensureDir(dir, mode, clean, quotes, halfwidth, keep_orig, lang, force_online)
     return self:convertDirBlocking(dir, {
-        s2t = mode, lang = lang, clean = clean, quotes = quotes,
+        s2t = mode, lang = lang, force_online = force_online,
+        clean = clean, quotes = quotes,
         halfwidth = halfwidth, keep_orig = keep_orig,
     })
 end
@@ -474,7 +475,7 @@ function Qimao:autoPrepare(file)
     local kv = parseKv(dir .. "/" .. MARKER)
     if kv and kv.s2t ~= nil then mode = tonumber(kv.s2t) or 0 end
     local ok, n = pcall(self.ensureDir, self, dir, mode, tonumber(cfg.clean) or 0, tonumber(cfg.quotes) or 0, tonumber(cfg.halfwidth) or 0,
-        tonumber(cfg.keep_orig) or 0, cfg.lang or "")
+        tonumber(cfg.keep_orig) or 0, cfg.lang or "", tonumber(cfg.force_online) or 0)
     if not ok then
         logger.warn("s2t: ensureDir failed", n)
     else
@@ -511,6 +512,7 @@ end
 
 function Qimao:stampOf(cfg)
     local base = (tonumber(cfg.s2t) or 0) * 100 + (tonumber(cfg.quotes) or 0) * 10 + (tonumber(cfg.halfwidth) or 0)
+    if tonumber(cfg.force_online) == 1 then base = base + 7000000 end
     local lang = tostring(cfg.lang or "")
     if lang == "" then return base end
     local h = 0
@@ -561,7 +563,8 @@ function Qimao:translateHtmlSync(html, target, cache_file)
 end
 
 -- 中文書 + 中文目標 = 離線；其餘 = Edge
-function Qimao:isOnlineTarget(target, chinese)
+function Qimao:isOnlineTarget(target, chinese, cfg)
+    if cfg and tonumber(cfg.force_online) == 1 and target ~= "" then return true end
     return Trans.shouldTranslate(target, chinese)
 end
 
@@ -807,7 +810,7 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
     local target = self:targetLang(cfg)
     local online = false
     if target ~= "" then
-        online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""))
+        online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""), cfg)
     end
     local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
     local clean = tonumber(cfg.clean) or 0
@@ -1029,7 +1032,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     -- 目標語言：書本標明嘅語言優先，冇標明才抽樣
     local online = false
     if target ~= "" then
-        online = self:isOnlineTarget(target, (self:bookIsChinese(path)))
+        online = self:isOnlineTarget(target, (self:bookIsChinese(path)), cfg)
     end
     local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
     local stamp = self:stampOf(cfg)
@@ -1734,6 +1737,15 @@ function Qimao:addToMainMenu(menu_items)
                 end,
             },
             {
+                text = _("強制用 Edge 翻譯（忽略書本標明的語言）"),
+                checked_func = function() return isOn("force_online") end,
+                callback = function()
+                    setToggle("force_online",
+                        _("已強制用 Edge 翻譯。"),
+                        _("已改回依書本語言判斷。"))
+                end,
+            },
+            {
                 text = _("標點設定"),
                 sub_item_table = {
                     {
@@ -1811,7 +1823,7 @@ function Qimao:addToMainMenu(menu_items)
                 text = _("說明"),
                 callback = function()
                     UIManager:show(InfoMessage:new{
-                        text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                        text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明嘅語言有誤，可開「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                         timeout = 8,
                     })
                 end,
@@ -1884,7 +1896,7 @@ function Qimao:autoConvertDir(dir, cfg)
     if type(dir) ~= "string" then return 0 end
     local target = self:targetLang(cfg)
     if target == "" then return 0 end
-    local online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""))
+    local online = self:isOnlineTarget(target, self:htmlIsChinese(self:chapterSample(dir) or ""), cfg)
     if not online then
         local mode = (target == "zh-Hant") and 1 or 2
         local sample = self:chapterSample(dir)
@@ -1905,6 +1917,7 @@ function Qimao:autoConvertDir(dir, cfg)
     end
     local job_cfg = {
         lang = target, s2t = tonumber(cfg.s2t) or 0,
+        force_online = tonumber(cfg.force_online) or 0,
         clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
     }
