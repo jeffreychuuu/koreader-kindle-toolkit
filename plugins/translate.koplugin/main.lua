@@ -2022,6 +2022,34 @@ function Qimao:addToMainMenu(menu_items)
         end)
     end
 
+    -- 首選：直接用仍然開著的 TouchMenu 後退到「翻譯」層，避免關閉再重開造成畫面閃動
+    local function refresh_translate_menu(plugin)
+        local rm = plugin.ui and plugin.ui.menu
+        local menu = rm and rm.menu_container and rm.menu_container[1]
+        if not (menu and menu.item_table_stack and menu.backToUpperMenu) then
+            dbg("refresh: no live menu, fallback")
+            return reopen_translate_menu(plugin)
+        end
+        local stack = menu.item_table_stack
+        local level
+        for i = #stack, 1, -1 do
+            if stack[i] and stack[i]._s2t_root then
+                stack[i] = build_items()
+                level = i
+                break
+            end
+        end
+        dbg("refresh: root level=%s depth=%d", tostring(level), #stack)
+        if not level then return reopen_translate_menu(plugin) end
+        local guard = 0
+        while #menu.item_table_stack >= level and guard < 6 do
+            guard = guard + 1
+            menu:backToUpperMenu()
+        end
+        dbg("refresh: back at depth=%d", #menu.item_table_stack)
+    end
+
+
     local base_items = {
         convert_item,
         restore_item,
@@ -2048,7 +2076,7 @@ function Qimao:addToMainMenu(menu_items)
                                 checked_func = function() return self:targetLang() == "" end,
                                 callback = function()
                                     self:setLang("")
-                                    reopen_translate_menu(self)
+                                    refresh_translate_menu(self)
                                 end,
                             },
                         }
@@ -2058,7 +2086,7 @@ function Qimao:addToMainMenu(menu_items)
                                 checked_func = function() return self:targetLang() == item.code end,
                                 callback = function()
                                     self:setLang(item.code)
-                                    reopen_translate_menu(self)
+                                    refresh_translate_menu(self)
                                 end,
                             }
                         end

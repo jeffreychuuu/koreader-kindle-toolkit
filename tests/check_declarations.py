@@ -18,7 +18,7 @@ import sys
 
 DEFAULT_FILES = ["plugins/translate.koplugin/main.lua"]
 
-DECL = re.compile(r"^local\s+(?:function\s+)?([A-Za-z_]\w*)")
+DECL = re.compile(r"^\s*local\s+(?:function\s+)?([A-Za-z_]\w*)")
 
 
 def check(path: str) -> list[str]:
