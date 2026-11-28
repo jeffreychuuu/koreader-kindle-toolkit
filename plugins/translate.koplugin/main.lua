@@ -38,6 +38,15 @@ for _i, item in ipairs(LANGS) do LANG_NAME[item.code] = item.name end
 
 local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 
+-- 每次開書 KOReader 都會建立新的 plugin 實例，但背景監看只可以有一份，
+-- 所以以下狀態全部放在模組層級共用。
+local CURRENT              -- 目前 reader 使用的實例
+local WATCHER_STARTED = false
+local ASKING = {}          -- 正在詢問的檔案
+local DECLINED = {}        -- 使用者取消，本次開書不再問
+local CONFIRMED = {}       -- 已確認，本次開書不再問
+local BUSY = {}            -- 已排入工作的檔案，避免重複入隊
+
 -- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
 local function pathKey(path)
     if type(path) ~= "string" then return tostring(path) end
@@ -111,7 +120,9 @@ function Qimao:setLang(lang)
     elseif cfg.lang == "zh-Hans" then cfg.s2t = 2
     else cfg.s2t = 0 end
     self:writeCfg(cfg)
-    self._declined = {}
+    for k in pairs(DECLINED) do DECLINED[k] = nil end
+    for k in pairs(CONFIRMED) do CONFIRMED[k] = nil end
+    for k in pairs(BUSY) do BUSY[k] = nil end
 end
 
 -- ── OpenCC 詞表 ─────────────────────────────────────────
@@ -440,7 +451,7 @@ function Qimao:withNetwork(fn)
 end
 
 function Qimao:runSilentEpub(path, cfg)
-    self._busy = path
+    BUSY[pathKey(path)] = true
     logger.info("s2t: auto epub job start", path)
     self:runMoonJob("epub", path, cfg, true)
 end
@@ -465,13 +476,12 @@ function Qimao:autoPrepareEpub(file, cfg)
     logger.info("s2t: auto epub", file)
     local key = pathKey(file)
     if self:needsOnline("epub", file, cfg) and tonumber(cfg.confirm_online) == 1
-        and not (self._confirmed and self._confirmed[key]) then
+        and not CONFIRMED[key] then
         local plugin = self
         -- 開啟書籍時不宜彈出對話框，待畫面穩定後再詢問
         UIManager:scheduleIn(2, function()
             plugin:confirmOnline(cfg, file, function(mode)
-                plugin._confirmed = plugin._confirmed or {}
-                plugin._confirmed[key] = true
+                CONFIRMED[key] = true
                 UIManager:show(Notification:new{
                     text = _("已開始背景翻譯，完成後會自動重新載入。"),
                     timeout = 4,
@@ -538,7 +548,8 @@ function Qimao:installHooks()
         if type(orig) == "function" and not ReaderUI["_ct_" .. name] then
             ReaderUI["_ct_" .. name] = true
             ReaderUI[name] = function(self_, file, ...)
-                pcall(self.autoPrepare, self, file)
+                local plugin = CURRENT
+                if plugin then pcall(plugin.autoPrepare, plugin, file) end
                 return orig(self_, file, ...)
             end
         end
@@ -1471,8 +1482,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
             return { cancel = function() job:cancel() end }
         end,
         on_done = function(result)
-            plugin._tr_busy = nil
-            plugin._busy = nil
+            BUSY[pathKey(path)] = nil
             if result and result.ok then
                 plugin:reloadCurrent()
                 if (result.n or 0) == 0 then
@@ -2008,11 +2018,8 @@ end
 function Qimao:confirmOnline(cfg, path, on_choice)
     path = pathKey(path)
     if tonumber(cfg.confirm_online) ~= 1 then return on_choice("background") end
-    self._declined = self._declined or {}
-    self._asking = self._asking or {}
-    self._confirmed = self._confirmed or {}
-    if self._confirmed[path] or self._declined[path] or self._asking[path] then return end
-    self._asking[path] = true
+    if CONFIRMED[path] or DECLINED[path] or ASKING[path] then return end
+    ASKING[path] = true
     logger.info("s2t: asking for online confirm", path)
     local box
     box = ConfirmBox:new{
@@ -2022,19 +2029,19 @@ function Qimao:confirmOnline(cfg, path, on_choice)
         ok_text = _("背景翻譯"),
         cancel_text = _("取消"),
         ok_callback = function()
-            self._asking[path] = nil
+            ASKING[path] = nil
             logger.info("s2t: online confirmed", path)
             on_choice("background")
         end,
         cancel_callback = function()
-            self._asking[path] = nil
-            self._declined[path] = true
+            ASKING[path] = nil
+            DECLINED[path] = true
         end,
     }
     -- 若被其他原因關掉（例如切換文件），下次 tick 可以再問
     local orig_close = box.onCloseWidget
     box.onCloseWidget = function(self_)
-        self._asking[path] = nil
+        ASKING[path] = nil
         if orig_close then return orig_close(self_) end
     end
     UIManager:show(box)
@@ -2081,16 +2088,16 @@ function Qimao:autoConvertDir(dir, cfg)
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
     }
     local function launch_online(mode)
-        if self._tr_busy == dir then return end
-        self._tr_busy = dir
+        local busy_key = pathKey(dir)
+        if BUSY[busy_key] then return end
+        BUSY[busy_key] = true
         self:runMoonJob("dir", dir, cfg, mode == "background")
     end
     if online then
         local dir_key = pathKey(dir)
-        if tonumber(cfg.confirm_online) == 1 and not (self._confirmed and self._confirmed[dir_key]) then
+        if tonumber(cfg.confirm_online) == 1 and not CONFIRMED[dir_key] then
             self:confirmOnline(cfg, dir, function(mode)
-                self._confirmed = self._confirmed or {}
-                self._confirmed[dir_key] = true
+                CONFIRMED[dir_key] = true
                 self:withNetwork(function() launch_online(mode) end)
             end)
             return 0
@@ -2111,18 +2118,22 @@ end
 
 -- 背景監看：不論章節書或本地 EPUB，只要開啟的書不是目標語言就自動轉換
 function Qimao:startAutoWatch()
-    if self._watching then return end
-    self._watching = true
+    if WATCHER_STARTED then return end
+    WATCHER_STARTED = true
     local function tick()
         pcall(function()
-            local cfg = self:readCfg()
+            local plugin = CURRENT
+            if not plugin or not plugin.ui then return end
+            local cfg = plugin:readCfg()
             if tonumber(cfg.auto) ~= 1 then return end
             local reader = require("apps/reader/readerui").instance
             local f = reader and reader.document and reader.document.file
             if type(f) ~= "string" then return end
-            if self._busy == f then
-                if readNum(self:epubPaths(f).ctmode) == self:stampOf(cfg) then
-                    self._busy = nil
+            local key = pathKey(f)
+            if BUSY[key] then
+                local epub_key = pathKey(f)
+                if readNum(plugin:epubPaths(f).ctmode) == plugin:stampOf(cfg) then
+                    BUSY[epub_key] = nil
                 else
                     return
                 end
@@ -2136,23 +2147,21 @@ function Qimao:startAutoWatch()
                 if type(bp) == "string" then epub_path = bp end
             end
             if epub_path:lower():match("%.epub$") and not epub_path:find("/.moon/", 1, true) then
-                local stamp = self:stampOf(cfg)
-                self:autoPrepareEpub(epub_path, cfg)
+                plugin:autoPrepareEpub(epub_path, cfg)
                 return
             end
 
-            local cdir, cidx = self:currentChapterDir()
+            local cdir, cidx = plugin:currentChapterDir()
             if cdir then
                 local target = cidx and (cdir .. "/" .. cidx .. ".html") or nil
                 local before = target and lfs.attributes(target, "modification") or nil
-                local n = self:autoConvertDir(cdir, cfg)
+                local n = plugin:autoConvertDir(cdir, cfg)
                 local after = target and lfs.attributes(target, "modification") or nil
                 if n and n > 0 and before ~= after then
-                    -- 只在一章「目前正在看」的內容真的被改寫時才重載
-                    self:reloadCurrent()
+                    plugin:reloadCurrent()
                 end
             elseif f:find("/.moon/cache/", 1, true) and f:match("%d+%.html$") then
-                self:autoPrepare(f)
+                plugin:autoPrepare(f)
             end
         end)
         UIManager:scheduleIn(3, tick)
@@ -2165,6 +2174,7 @@ function Qimao:onReaderReady()
 end
 
 function Qimao:init()
+    CURRENT = self
     self.ui.menu:registerToMainMenu(self)
     local okp, hooked = pcall(self.hookPanel, self)
     if not okp or not hooked then
