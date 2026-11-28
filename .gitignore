@@ -14,3 +14,4 @@ backup_azw3/
 meta_raw.txt
 categories.txt
 categories.txt.bak
+dist/
