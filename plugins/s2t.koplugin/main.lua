@@ -366,16 +366,28 @@ function Qimao:currentDir()
 end
 
 -- 自動模式：在開書／切章前把章節轉好
+function Qimao:autoPrepareEpub(file, cfg)
+    local stamp = self:stampOf(cfg)
+    local P = self:epubPaths(file)
+    if readNum(P.ctmode) == stamp then return end
+    local sample = self:epubSample(file)
+    if sample and self:textMatchesTarget(sample, tonumber(cfg.s2t) or 0) then
+        writeNum(P.ctmode, stamp)
+        logger.info("s2t: epub already target script, skip", file)
+        return
+    end
+    logger.info("s2t: auto epub", file)
+    self._busy = file
+    self:runMoonJob("epub", file, cfg)
+end
+
 function Qimao:autoPrepare(file)
     local cfg = self:readCfg()
     logger.info("s2t: autoPrepare", tostring(file), "auto=" .. tostring(cfg.auto))
     if tonumber(cfg.auto) ~= 1 then return end
     if type(file) ~= "string" then return end
     if isEpubPath(file) and not file:find("/.moon/cache/", 1, true) then
-        if readNum(file .. ".ctmode") ~= self:stampOf(cfg) then
-            local ok, err = pcall(self.convertEpubFile, self, file, cfg)
-            if not ok then logger.warn("s2t: epub convert failed", err) end
-        end
+        pcall(self.autoPrepareEpub, self, file, cfg)
         return
     end
     if not file:find("/.moon/cache/", 1, true) then return end
@@ -478,19 +490,20 @@ function Qimao:convertEpubFile(path, cfg)
 
     os.remove(path)
     os.rename(tmp, path)
-    writeNum(path .. ".ctmode", self:stampOf(cfg))
+    writeNum(self:epubPaths(path).ctmode, self:stampOf(cfg))
     if tonumber(cfg.keep_orig) == 0 then os.remove(orig) end
     return count
 end
 
 function Qimao:restoreEpubFile(path)
-    local orig = path .. ".orig"
+    local P = self:epubPaths(path)
+    local orig = P.orig
     if lfs.attributes(orig, "mode") ~= "file" then return 0 end
     os.remove(path)
     os.rename(orig, path)
-    os.remove(path .. ".ctmode")
-    for _idx, suffix in ipairs({ ".s2t", ".s2t.stamp", ".t2s", ".t2s.stamp" }) do
-        os.remove(path .. suffix)
+    os.remove(P.ctmode)
+    for _idx, f in ipairs({ P.s2t, P.s2t_stamp, P.t2s, P.t2s_stamp }) do
+        os.remove(f)
     end
     return 1
 end
@@ -662,6 +675,131 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
     return done_n
 end
 
+-- 判斷一段文字屬於簡體還是繁體（用同一份 OpenCC 詞表）
+function Qimao:scriptCounts(text)
+    local cs = chars(text)
+    local uniq, keys = {}, {}
+    for _i, ch in ipairs(cs) do
+        if not uniq[ch] and ch:byte(1) and ch:byte(1) >= 0xE2 then
+            uniq[ch] = true
+            keys[#keys + 1] = ch
+        end
+    end
+    if #keys == 0 then return nil end
+    local simp = lookup("s2t", keys)
+    local trad = lookup("t2s", keys)
+    local sc, tc = 0, 0
+    for _i, ch in ipairs(keys) do
+        if simp[ch] and simp[ch] ~= ch then sc = sc + 1 end
+        if trad[ch] and trad[ch] ~= ch then tc = tc + 1 end
+    end
+    return sc, tc
+end
+
+local function stripTags(html)
+    return (html:gsub("<[^>]->", " "):gsub("%s+", " "))
+end
+
+function Qimao:textMatchesTarget(text, target)
+    if not text or #text < 120 then return false end
+    local sc, tc = self:scriptCounts(text)
+    logger.info("s2t: script sample", tostring(sc), tostring(tc), "target=" .. tostring(target))
+    if not sc then return false end
+    local slack = function(n) return math.max(3, math.floor(n * 0.03)) end
+    if target == 1 then return tc > 0 and sc <= slack(tc) end
+    if target == 2 then return sc > 0 and tc <= slack(sc) end
+    return false
+end
+
+function Qimao:chapterSample(dir)
+    local ok, iter, name = pcall(lfs.dir, dir)
+    if not ok then return nil end
+    for f in iter, name do
+        if f:match("^%d+%.html$") then
+            local fd = io.open(dir .. "/" .. f, "rb")
+            if fd then
+                local data = fd:read(16384) or ""
+                fd:close()
+                return stripTags(data)
+            end
+        end
+    end
+    return nil
+end
+
+function Qimao:epubSample(path)
+    local A = getArchiver()
+    if not A then return nil end
+    local rd = A.Reader:new{}
+    if not rd:open(path) then return nil end
+    local parts, total = {}, 0
+    while total < 12000 do
+        local e = rd:next()
+        if not e then break end
+        if e.mode == "file" and e.size and e.size > 400 and e.path:lower():match("%.x?html$") then
+            local data = rd:extractToMemory(e.path)
+            if data and #data > 400 then
+                local txt = stripTags(data:sub(1, 16384))
+                if #txt > 100 then
+                    parts[#parts + 1] = txt
+                    total = total + #txt
+                end
+            end
+        end
+    end
+    rd:close()
+    if #parts == 0 then return nil end
+    return table.concat(parts, " ")
+end
+
+-- 本地書的備份與快取放在月讀的工作目錄，刪書時由月讀一併清走
+function Qimao:epubPaths(path)
+    local okP, Paths = pcall(require, "utils.paths")
+    if okP and type(Paths) == "table" and Paths.bookWorkDir then
+        local okD, dir = pcall(Paths.bookWorkDir, path, "local")
+        if okD and type(dir) == "string" then
+            pcall(Paths.ensureDir, dir)
+            if lfs.attributes(dir, "mode") == "directory" then
+                local t = {
+                    dir = dir,
+                    orig = dir .. "/book.orig",
+                    s2t = dir .. "/book.s2t",
+                    s2t_stamp = dir .. "/book.s2t.stamp",
+                    t2s = dir .. "/book.t2s",
+                    t2s_stamp = dir .. "/book.t2s.stamp",
+                    ctmode = dir .. "/state",
+                }
+                -- 舊版放在 EPUB 旁邊的 sidecar：搬到工作目錄（先搬原文，避免失去備份）
+                local legacy = {
+                    { path .. ".orig", t.orig },
+                    { path .. ".s2t", t.s2t },
+                    { path .. ".s2t.stamp", t.s2t_stamp },
+                    { path .. ".t2s", t.t2s },
+                    { path .. ".t2s.stamp", t.t2s_stamp },
+                    { path .. ".ctmode", t.ctmode },
+                }
+                for _i, pair in ipairs(legacy) do
+                    if lfs.attributes(pair[1], "mode") == "file" then
+                        if lfs.attributes(pair[2], "mode") ~= "file" then
+                            copyFile(pair[1], pair[2])
+                        end
+                        os.remove(pair[1])
+                    end
+                end
+                return t
+            end
+        end
+    end
+    return {
+        orig = path .. ".orig",
+        s2t = path .. ".s2t",
+        s2t_stamp = path .. ".s2t.stamp",
+        t2s = path .. ".t2s",
+        t2s_stamp = path .. ".t2s.stamp",
+        ctmode = path .. ".ctmode",
+    }
+end
+
 function Qimao:convertEpubBlocking(path, cfg, progress)
     local A = getArchiver()
     if not A then return nil, "" end
@@ -671,7 +809,8 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     local mode = tonumber(cfg.s2t) or 0
     local stamp = self:stampOf(cfg)
     local bidir = tonumber(cfg.bidir) == 1
-    local orig = path .. ".orig"
+    local P = self:epubPaths(path)
+    local orig = P.orig
     if lfs.attributes(orig, "mode") ~= "file" and not copyFile(path, orig) then
         return nil, ""
     end
@@ -680,8 +819,8 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     local cache, cache_stamp
     logger.info("s2t: convert epub start", tostring(mode), tostring(stamp), "bidir=" .. tostring(bidir))
     if bidir and (mode == 1 or mode == 2) then
-        cache = path .. "." .. (mode == 1 and "s2t" or "t2s")
-        cache_stamp = cache .. ".stamp"
+        cache = (mode == 1) and P.s2t or P.t2s
+        cache_stamp = (mode == 1) and P.s2t_stamp or P.t2s_stamp
         if lfs.attributes(cache, "mode") == "file" then
             local okn, val = pcall(function()
                 local f = io.open(cache_stamp, "r")
@@ -692,7 +831,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
             logger.info("s2t: cache check", tostring(mode), tostring(stamp), tostring(val))
             if okn and val == stamp and copyFile(cache, path) then
                 logger.info("s2t: cache hit", tostring(mode))
-                writeNum(path .. ".ctmode", stamp)
+                writeNum(P.ctmode, stamp)
                 return 0, ""
             end
         end
@@ -745,7 +884,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         os.remove(path)
         os.rename(tmp, path)
     end
-    writeNum(path .. ".ctmode", stamp)
+    writeNum(P.ctmode, stamp)
     if tonumber(cfg.keep_orig) == 0 then os.remove(orig) end
     return count, ""
 end
@@ -884,7 +1023,8 @@ function Qimao:convertEpubAsync(path, cfg, done)
     if attr and attr > 120 * 1024 * 1024 then
         return done(nil, _("檔案超過 120 MB，建議在電腦處理"))
     end
-    local orig = path .. ".orig"
+    local P = self:epubPaths(path)
+    local orig = P.orig
     if lfs.attributes(orig, "mode") ~= "file" and not copyFile(path, orig) then
         return done(nil, _("備份失敗"))
     end
@@ -940,7 +1080,7 @@ function Qimao:convertEpubAsync(path, cfg, done)
             rd:close(); wr:close()
             os.remove(path)
             os.rename(tmp, path)
-            writeNum(path .. ".ctmode", self:stampOf(cfg))
+            writeNum(self:epubPaths(path).ctmode, self:stampOf(cfg))
             if tonumber(cfg.keep_orig) == 0 then os.remove(orig) end
             self:progressFinish(msg)
             return done(count, nil)
@@ -964,7 +1104,7 @@ end
 
 function Qimao:runMoonJob(kind, path, cfg)
     if kind == "epub" then
-        local cur = readNum(path .. ".ctmode")
+        local cur = readNum(self:epubPaths(path).ctmode)
         if cur == self:stampOf(cfg) then
             UIManager:show(Notification:new{
                 text = _("這本書已用相同設定轉換過，毋須重做。"),
@@ -1118,9 +1258,9 @@ function Qimao:addToMainMenu(menu_items)
         callback = function()
             local epub = self:currentEpub()
             if epub then
-                local had_orig = lfs.attributes(epub .. ".orig", "mode") == "file"
+                local had_orig = lfs.attributes(self:epubPaths(epub).orig, "mode") == "file"
                 if had_orig then self:restoreEpubFile(epub) end
-                os.remove(epub .. ".ctmode")
+                os.remove(self:epubPaths(epub).ctmode)
                 self:reloadCurrent()
                 UIManager:show(InfoMessage:new{
                     text = had_orig and _("已還原原檔並清除轉換紀錄。")
@@ -1148,10 +1288,12 @@ function Qimao:addToMainMenu(menu_items)
             UIManager:show(InfoMessage:new{ text = _("此項只適用於本地 EPUB。"), timeout = 3 })
             return
         end
-        local suffix = (which == "s2t") and ".s2t" or ".t2s"
-        local existed = lfs.attributes(epub .. suffix, "mode") == "file"
-        os.remove(epub .. suffix)
-        os.remove(epub .. suffix .. ".stamp")
+        local P = self:epubPaths(epub)
+        local cache = (which == "s2t") and P.s2t or P.t2s
+        local cache_stamp = (which == "s2t") and P.s2t_stamp or P.t2s_stamp
+        local existed = lfs.attributes(cache, "mode") == "file"
+        os.remove(cache)
+        os.remove(cache_stamp)
         UIManager:show(InfoMessage:new{
             text = existed and T(_("已清除%1快取，下次切換會重新產生。"),
                 which == "s2t" and _("繁體") or _("簡體"))
@@ -1252,8 +1394,9 @@ function Qimao:addToMainMenu(menu_items)
                         callback = function()
                             local epub = self:currentEpub()
                             if epub then
-                                local had = lfs.attributes(epub .. ".orig", "mode") == "file"
-                                os.remove(epub .. ".orig")
+                                local ep = self:epubPaths(epub)
+                                local had = lfs.attributes(ep.orig, "mode") == "file"
+                                os.remove(ep.orig)
                                 UIManager:show(InfoMessage:new{
                                     text = had and _("已清除本書原文備份（之後無法還原）。")
                                         or _("本書沒有原文備份。"),
@@ -1353,7 +1496,9 @@ function Qimao:currentChapterDir()
     local okP, Paths = pcall(require, "utils.paths")
     if not okP or type(Paths) ~= "table" then return nil end
     local ok, dir = pcall(Paths.bookWorkDir, id.stable_id, id.source_id)
-    if ok and type(dir) == "string" then return dir end
+    if ok and type(dir) == "string" then
+        return dir, tonumber(id.chapter_idx)
+    end
     return nil
 end
 
@@ -1362,6 +1507,23 @@ function Qimao:autoConvertDir(dir, cfg)
     local mode = tonumber(cfg.s2t) or 0
     local kv = parseKv(dir .. "/" .. MARKER)
     if kv and kv.s2t ~= nil then mode = tonumber(kv.s2t) or 0 end
+    if mode == 1 or mode == 2 then
+        local sample = self:chapterSample(dir)
+        if sample and self:textMatchesTarget(sample, mode) then
+            local stamp = mode * 100 + (tonumber(cfg.quotes) or 0) * 10 + (tonumber(cfg.halfwidth) or 0)
+            local maxidx = 0
+            local okL, iterL, nameL = pcall(lfs.dir, dir)
+            if okL then
+                for f in iterL, nameL do
+                    local i = tonumber(f:match("^(%d+)%.html$"))
+                    if i and i > maxidx then maxidx = i end
+                end
+            end
+            writeMarker(dir .. "/" .. MODEFILE, stamp, maxidx)
+            logger.info("s2t: already target script, skip", dir)
+            return 0
+        end
+    end
     local ok, n = pcall(self.convertDirBlocking, self, dir, {
         s2t = mode, clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
@@ -1388,7 +1550,7 @@ function Qimao:startAutoWatch()
             local f = reader and reader.document and reader.document.file
             if type(f) ~= "string" then return end
             if self._busy == f then
-                if readNum(f .. ".ctmode") == self:stampOf(cfg) then
+                if readNum(self:epubPaths(f).ctmode) == self:stampOf(cfg) then
                     self._busy = nil
                 else
                     return
@@ -1404,19 +1566,18 @@ function Qimao:startAutoWatch()
             end
             if epub_path:lower():match("%.epub$") and not epub_path:find("/.moon/", 1, true) then
                 local stamp = self:stampOf(cfg)
-                if readNum(epub_path .. ".ctmode") ~= stamp then
-                    logger.info("s2t: auto epub", epub_path)
-                    self._busy = epub_path
-                    self:runMoonJob("epub", epub_path, cfg)
-                end
+                self:autoPrepareEpub(epub_path, cfg)
                 return
             end
 
-            local cdir = self:currentChapterDir()
+            local cdir, cidx = self:currentChapterDir()
             if cdir then
+                local target = cidx and (cdir .. "/" .. cidx .. ".html") or nil
+                local before = target and lfs.attributes(target, "modification") or nil
                 local n = self:autoConvertDir(cdir, cfg)
-                if n and n > 0 then
-                    -- 目前這一章已經載入畫面，轉完要重載才見到效果
+                local after = target and lfs.attributes(target, "modification") or nil
+                if n and n > 0 and before ~= after then
+                    -- 只在一章「目前正在看」的內容真的被改寫時才重載
                     self:reloadCurrent()
                 end
             elseif f:find("/.moon/cache/", 1, true) and f:match("%d+%.html$") then
