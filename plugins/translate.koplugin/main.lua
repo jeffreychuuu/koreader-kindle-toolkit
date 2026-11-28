@@ -1053,14 +1053,27 @@ end
 function Qimao:hasOrigBackup()
     local epub = self:currentEpub()
     if epub then
-        return lfs.attributes(self:epubPaths(epub).orig, "mode") == "file"
+        local P = self:epubPaths(epub)
+        if lfs.attributes(P.orig, "mode") ~= "file" then return false end
+        -- 未轉換過的書不應該有備份；若檔案大小與現在的書相同，視為沒有改動過
+        if self:appliedLang("epub", epub) ~= "" then return true end
+        if lfs.attributes(P.ctmode, "mode") == "file" then return true end
+        local a = lfs.attributes(P.orig, "size")
+        local b = lfs.attributes(epub, "size")
+        return a ~= nil and b ~= nil and a ~= b
     end
     local dir = self:currentDir()
     if not dir then return false end
     local ok, iter, name = pcall(lfs.dir, dir)
     if not ok then return false end
     for entry in iter, name do
-        if entry:match("^%d+%.html%.orig$") then return true end
+        if entry:match("^%d+%.html%.orig$") then
+            if self:appliedLang("dir", dir) ~= "" then return true end
+            local base = entry:gsub("%.orig$", "")
+            local a = lfs.attributes(dir .. "/" .. entry, "size")
+            local b = lfs.attributes(dir .. "/" .. base, "size")
+            if a ~= nil and b ~= nil and a ~= b then return true end
+        end
     end
     return false
 end
