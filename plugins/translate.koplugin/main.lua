@@ -2,7 +2,6 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local UIManager = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
 local ConfirmBox = require("ui/widget/confirmbox")
-local ButtonDialog = require("ui/widget/buttondialog")
 local Notification = require("ui/widget/notification")
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
@@ -1875,7 +1874,6 @@ function Qimao:addToMainMenu(menu_items)
 
 
     -- 標點設定只適用於中文目標，其他語言不顯示
-    local build_items
     local base_items = {
         {
             text = _("自動轉換（開書／切章時）"),
@@ -1901,46 +1899,22 @@ function Qimao:addToMainMenu(menu_items)
                 return cur == "" and _("目標語言：原文")
                     or T(_("目標語言：%1"), LANG_NAME[cur] or cur)
             end,
-            callback = function(touchmenu_instance)
-                local current = self:targetLang()
-                local dialog
-                local function choose(code)
-                    self:setLang(code)
-                    if dialog then pcall(function() UIManager:close(dialog) end) end
-                    -- 立即重建父選單，令「標點設定」即時消失／出現
-                    if touchmenu_instance and touchmenu_instance.updateItems then
-                        pcall(function()
-                            if touchmenu_instance.item_table then
-                                touchmenu_instance.item_table = build_items()
-                            end
-                            touchmenu_instance:updateItems()
-                        end)
-                    end
-                end
-                local rows = {}
-                local function mark(code)
-                    return current == code and "✓ " or ""
-                end
-                rows[#rows + 1] = {{
-                    { text = mark("") .. _("原文（不轉換）"), callback = function() choose("") end },
-                }}
-                local pair = {}
-                for _i, item in ipairs(LANGS) do
-                    pair[#pair + 1] = {
-                        text = mark(item.code) .. item.name,
-                        callback = function() choose(item.code) end,
-                    }
-                    if #pair == 2 then
-                        rows[#rows + 1] = pair
-                        pair = {}
-                    end
-                end
-                if #pair > 0 then rows[#rows + 1] = pair end
-                dialog = ButtonDialog:new{
-                    title = _("目標語言"),
-                    buttons = rows,
+            sub_item_table_func = function()
+                local items = {
+                    {
+                        text = _("原文（不轉換）"), radio = true,
+                        checked_func = function() return self:targetLang() == "" end,
+                        callback = function() self:setLang("") end,
+                    },
                 }
-                UIManager:show(dialog)
+                for _i, item in ipairs(LANGS) do
+                    items[#items + 1] = {
+                        text = item.name, radio = true,
+                        checked_func = function() return self:targetLang() == item.code end,
+                        callback = function() self:setLang(item.code) end,
+                    }
+                end
+                return items
             end,
         },
         {
@@ -2046,6 +2020,9 @@ function Qimao:addToMainMenu(menu_items)
                 out[#out + 1] = item
             end
         end
+        -- 由子選單返回時 KOReader 會用 refresh_func 重建（見 TouchMenu:backToUpperMenu）
+        out.needs_refresh = true
+        out.refresh_func = build_items
         return out
     end
 
