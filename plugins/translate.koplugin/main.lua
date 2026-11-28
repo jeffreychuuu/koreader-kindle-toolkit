@@ -21,6 +21,7 @@ local Cache = require("s2t_cache")
 local Fs = require("s2t_fsutil")
 local Html = require("s2t_html")
 local Epub = require("s2t_epub")
+local Chapter = require("s2t_chapter")
 
 local LANGS = Cfg.LANGS
 local LANG_NAME = Cfg.LANG_NAME
@@ -102,12 +103,7 @@ end
 
 -- ── 目錄工具 ─────────────────────────────────────────────
 local function isChapterDir(dir)
-    local ok, iter, entry = pcall(lfs.dir, dir)
-    if not ok then return false end
-    for name in iter, entry do
-        if name:match("^%d+%.html$") then return true end
-    end
-    return false
+    return Chapter.isChapterDir(dir)
 end
 
 -- marker 格式："<stamp>:<maxIdx>"
@@ -127,68 +123,17 @@ function Qimao:ensureDir(dir, mode, clean, quotes, halfwidth, keep_orig, lang, f
 end
 
 function Qimao:purgeConvFiles(dir)
-    local n = 0
-    local ok, iter, name = pcall(lfs.dir, dir)
-    if not ok then return 0 end
-    for f in iter, name do
-        if f:match("%.conv%d%d%.html$") then
-            os.remove(dir .. "/" .. f)
-            n = n + 1
-        end
-    end
-    return n
+    return Chapter.purgeConvFiles(dir)
 end
 
 function Qimao:restoreDir(dir)
-    local n = 0
-    local ok, iter, entry = pcall(lfs.dir, dir)
-    if not ok then return 0 end
-    for name in iter, entry do
-        local base = name:match("^(%d+%.html)%.orig$")
-        if base then
-            if copyFile(dir .. "/" .. name, dir .. "/" .. base) then n = n + 1 end
-            os.remove(dir .. "/" .. name)
-        end
-    end
-    os.remove(dir .. "/" .. MODEFILE)
+    local n = Chapter.restore(dir)
     self:setAppliedLang("dir", dir, nil)
     return n
 end
 
 function Qimao:currentDir()
-    local file = self.ui and self.ui.document and self.ui.document.file
-    if type(file) == "string" then
-        local dir = file:match("^(.*)/[^/]+$")
-        if dir and dir:find("/.moon/cache/", 1, true) and isChapterDir(dir) then return dir end
-    end
-    local newest, newest_m = nil, 0
-    local ok, sources = pcall(lfs.dir, CACHE)
-    if not ok then return nil end
-    for src in sources do
-        if src ~= "." and src ~= ".." then
-            local bookdir = CACHE .. "/" .. src .. "/book"
-            local ok2, books = pcall(lfs.dir, bookdir)
-            if ok2 then
-                for slug in books do
-                    if slug ~= "." and slug ~= ".." then
-                        local d = bookdir .. "/" .. slug
-                        local ok3, files = pcall(lfs.dir, d)
-                        if ok3 then
-                            for name in files do
-                                if name:match("^%d+%.html$") then
-                                    local attr = lfs.attributes(d .. "/" .. name)
-                                    if attr and (attr.modification or 0) > newest_m then
-                                        newest, newest_m = d, attr.modification or 0
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return newest
+    return Chapter.currentDir(self, CACHE)
 end
 
 -- 自動模式：在開書／切章前把章節轉好
@@ -548,25 +493,10 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
     return done_n
 end
 
-local function stripTags(html)
-    return (html:gsub("<[^>]->", " "):gsub("%s+", " "))
-end
 
 
 function Qimao:chapterSample(dir)
-    local ok, iter, name = pcall(lfs.dir, dir)
-    if not ok then return nil end
-    for f in iter, name do
-        if f:match("^%d+%.html$") then
-            local fd = io.open(dir .. "/" .. f, "rb")
-            if fd then
-                local data = fd:read(16384) or ""
-                fd:close()
-                return stripTags(data)
-            end
-        end
-    end
-    return nil
+    return Chapter.sample(dir)
 end
 
 function Qimao:epubSample(path)
@@ -1853,21 +1783,8 @@ end
 
 -- 章節書是否仍有工作：設定變了，或有新章節（idx 大於已處理的最大值）
 function Qimao:dirNeedsWork(dir, cfg)
-    local stamp = self:stampOf(cfg)
-    local cur_stamp, cur_max = readMarker(dir .. "/" .. MODEFILE)
-    if cur_stamp ~= stamp then return true end
-    local maxidx = 0
-    local ok, iter, name = pcall(lfs.dir, dir)
-    if ok then
-        for entry in iter, name do
-            local i = tonumber(entry:match("^(%d+)%.html$"))
-            if i and i > maxidx then maxidx = i end
-        end
-    end
-    local work = maxidx > (cur_max or 0)
-    if not work then
-        logger.info("s2t: no new chapters, skip", dir)
-    end
+    local work = Chapter.needsWork(self, dir, cfg)
+    if not work then logger.info("s2t: no new chapters, skip", dir) end
     return work
 end
 

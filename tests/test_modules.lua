@@ -7,6 +7,7 @@ local Cfg = require("s2t_config")
 local Conv = require("s2t_convert")
 local Cache = require("s2t_cache")
 local Fs = require("s2t_fsutil")
+local Chapter = require("s2t_chapter")
 
 local passed, failed = 0, 0
 local function eq(got, want, name)
@@ -99,6 +100,32 @@ eq(Fs.copy(dir2 .. "/nope", dir2 .. "/x"), false, "copy missing returns false")
 local listed = Fs.listDir(dir2)
 ok(#listed >= 3, "listDir sees files")
 os.execute("rm -rf " .. dir2)
+
+-- chapter ------------------------------------------------------------------
+local cdir = "/tmp/s2t-chapter-test"
+os.execute("rm -rf " .. cdir .. " && mkdir -p " .. cdir)
+local function writeFile(name, text)
+    local f = io.open(cdir .. "/" .. name, "w"); f:write(text); f:close()
+end
+eq(Chapter.isChapterDir(cdir), false, "empty dir is not a chapter dir")
+writeFile("1.html", "<p>第一章 測試內容</p>")
+writeFile("2.html", "<p>第二章 測試內容</p>")
+eq(Chapter.isChapterDir(cdir), true, "chapter dir detected")
+eq(Chapter.sample(cdir) ~= nil, true, "sample reads first chapter")
+
+local fakeCtx = { stampOf = function(_, cfg) return cfg and cfg._stamp or 1 end }
+eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 1 }), true, "needs work without marker")
+Fs.writeMarker(cdir .. "/.applied_mode", 1, 2)
+eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 1 }), false, "no work when marker covers all")
+writeFile("3.html", "<p>第三章</p>")
+eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 1 }), true, "new chapter needs work")
+eq(Chapter.needsWork(fakeCtx, cdir, { _stamp = 2 }), true, "changed stamp needs work")
+
+Filename = nil
+local f2 = io.open(cdir .. "/1.html.orig", "w"); f2:write("<p>orig</p>"); f2:close()
+eq(Chapter.restore(cdir), 1, "restore counts chapters")
+local rf = io.open(cdir .. "/1.html"); eq(rf:read("*a"), "<p>orig</p>", "restore copied orig"); rf:close()
+os.execute("rm -rf " .. cdir)
 
 -- convert: typography ------------------------------------------------------
 local html = '<p style="font-family:x">A</p><font color="red">B</font><p> </p><br><br>x&nbsp;y'
