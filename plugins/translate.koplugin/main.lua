@@ -1233,17 +1233,17 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     end
 
     -- 語言快取：每種語言一份成品 + stamp 記錄（關閉 bidir 時直接寫入原檔）
+    -- 當前語言的成品一律保留（「立即翻譯」才不用重做）
     local cache, cache_stamp
-    if online and bidir then
+    if online then
         cache, cache_stamp = self:trPaths(P.dir, target)
+    elseif mode == 1 or mode == 2 then
+        cache = (mode == 1) and P.s2t or P.t2s
+        cache_stamp = (mode == 1) and P.s2t_stamp or P.t2s_stamp
     end
     logger.info("s2t: convert epub start", tostring(mode), tostring(stamp), "bidir=" .. tostring(bidir),
         "target=" .. tostring(target), "online=" .. tostring(online))
-    if cache or (bidir and (mode == 1 or mode == 2)) then
-        if not cache then
-            cache = (mode == 1) and P.s2t or P.t2s
-            cache_stamp = (mode == 1) and P.s2t_stamp or P.t2s_stamp
-        end
+    if cache then
         if lfs.attributes(cache, "mode") == "file" then
             local okn, val = pcall(function()
                 local f = io.open(cache_stamp, "r")
@@ -1331,6 +1331,24 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     end
     writeNum(P.ctmode, stamp)
     self:setAppliedLang("epub", path, target)
+    if not bidir then
+        -- 只保留當前語言的成品，其他語言的組裝檔清掉（逐段快取 jsonl 保留）
+        local okD, iterD, nameD = pcall(lfs.dir, P.dir)
+        if okD then
+            for entry in iterD, nameD do
+                local drop = false
+                if entry:match("^book%.tr%-") then
+                    drop = not entry:find(target, 1, true)
+                elseif entry:match("^book%.s2t") then
+                    drop = target ~= "zh-Hant"
+                elseif entry:match("^book%.t2s") then
+                    drop = target ~= "zh-Hans"
+                end
+                if drop then os.remove(P.dir .. "/" .. entry) end
+            end
+        end
+        logger.info("s2t: other language copies removed", target)
+    end
     if failed_total > 0 then
         logger.warn("s2t: book translated with gaps", tostring(failed_total))
         UIManager:show(Notification:new{
@@ -2065,7 +2083,7 @@ function Qimao:addToMainMenu(menu_items)
                             end,
                         },
                         {
-                            text = _("保留：語言快取（切換目標語言時即時套用）"),
+                            text = _("保留：其他語言快取"),
                             checked_func = function() return isOn("bidir") end,
                             callback = function()
                                 setToggle("bidir",
