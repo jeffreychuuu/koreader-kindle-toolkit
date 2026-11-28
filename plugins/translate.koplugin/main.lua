@@ -531,9 +531,9 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
         if progress then progress(done_n, #files) end
         end
     end
-    if done_n > 0 or cur_stamp ~= stamp then
-        writeMarker(marker, stamp, max_idx)
-    end
+    -- 每次都刷新標記：若上一輪因誤判而跑了一次空轉，這裡會把 mtime 推前，
+    -- 令同一個誤判不會每隔幾秒重複觸發（彈窗）。
+    writeMarker(marker, stamp, max_idx)
     if done_n > 0 then
         self:setAppliedLang("dir", dir, target)
     end
