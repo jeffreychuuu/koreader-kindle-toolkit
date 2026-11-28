@@ -368,6 +368,7 @@ end
 -- 自動模式：在開書／切章前把章節轉好
 function Qimao:autoPrepare(file)
     local cfg = self:readCfg()
+    logger.info("s2t: autoPrepare", tostring(file), "auto=" .. tostring(cfg.auto))
     if tonumber(cfg.auto) ~= 1 then return end
     if type(file) ~= "string" then return end
     if isEpubPath(file) and not file:find("/.moon/cache/", 1, true) then
@@ -387,7 +388,11 @@ function Qimao:autoPrepare(file)
     if kv and kv.s2t ~= nil then mode = tonumber(kv.s2t) or 0 end
     local ok, n = pcall(self.ensureDir, self, dir, mode, tonumber(cfg.clean) or 0, tonumber(cfg.quotes) or 0, tonumber(cfg.halfwidth) or 0,
         tonumber(cfg.keep_orig) or 0)
-    if not ok then logger.warn("s2t: ensureDir failed", n) end
+    if not ok then
+        logger.warn("s2t: ensureDir failed", n)
+    else
+        logger.info("s2t: auto converted", tostring(n), "mode=" .. tostring(mode), dir)
+    end
 end
 
 function Qimao:installHooks()
@@ -605,12 +610,6 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
     local marker = dir .. "/" .. MODEFILE
     local cur_stamp, cur_max = readMarker(marker)
     local full = (cur_stamp ~= stamp)
-    if cur_stamp == stamp and (cur_max or 0) == 0 then
-        -- 舊格式標記（只有 stamp）：視現有章節全部已轉換
-        for i = 1, #files do
-            cur_max = math.max(cur_max or 0, tonumber(files[i]:match("%d+")) or 0)
-        end
-    end
     local done_n, max_idx = 0, math.max(cur_max or 0, 0)
     for i = 1, #files do
         local idx = tonumber(files[i]:match("%d+")) or 0
@@ -654,7 +653,9 @@ function Qimao:convertDirBlocking(dir, cfg, progress)
         if progress then progress(done_n, #files) end
         end
     end
-    writeMarker(marker, stamp, max_idx)
+    if done_n > 0 or cur_stamp ~= stamp then
+        writeMarker(marker, stamp, max_idx)
+    end
     return done_n
 end
 
@@ -1339,12 +1340,98 @@ function Qimao:hookPanel()
     return true
 end
 
+-- 由月讀 session 取得目前章節所屬的工作目錄（不依賴 document.file）
+function Qimao:currentChapterDir()
+    local okS, Session = pcall(require, "reader.session")
+    if not okS or type(Session) ~= "table" or type(Session.current) ~= "function" then return nil end
+    local s = Session.current()
+    local id = s and s.identity
+    if not id or not id.source or id.source.type ~= "chapter" then return nil end
+    local okP, Paths = pcall(require, "utils.paths")
+    if not okP or type(Paths) ~= "table" then return nil end
+    local ok, dir = pcall(Paths.bookWorkDir, id.stable_id, id.source_id)
+    if ok and type(dir) == "string" then return dir end
+    return nil
+end
+
+function Qimao:autoConvertDir(dir, cfg)
+    if type(dir) ~= "string" then return 0 end
+    local mode = tonumber(cfg.s2t) or 0
+    local kv = parseKv(dir .. "/" .. MARKER)
+    if kv and kv.s2t ~= nil then mode = tonumber(kv.s2t) or 0 end
+    local ok, n = pcall(self.convertDirBlocking, self, dir, {
+        s2t = mode, clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
+        halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
+    })
+    if not ok then
+        logger.warn("s2t: auto dir failed", n)
+        return 0
+    end
+    if (n or 0) > 0 then
+        logger.info("s2t: auto converted", tostring(n), dir)
+    end
+    return n or 0
+end
+
+-- 背景監看：不論章節書或本地 EPUB，只要開啟的書不是目標字形就自動轉換
+function Qimao:startAutoWatch()
+    if self._watching then return end
+    self._watching = true
+    local function tick()
+        pcall(function()
+            local cfg = self:readCfg()
+            if tonumber(cfg.auto) ~= 1 then return end
+            local reader = require("apps/reader/readerui").instance
+            local f = reader and reader.document and reader.document.file
+            if type(f) ~= "string" then return end
+            if self._busy == f then
+                if readNum(f .. ".ctmode") == self:stampOf(cfg) then
+                    self._busy = nil
+                else
+                    return
+                end
+            end
+
+            local epub_path = f
+            if not epub_path:lower():match("%.epub$") then
+                local okS, Session = pcall(require, "reader.session")
+                local sess = okS and Session.current()
+                local bp = sess and sess.identity and sess.identity.book and sess.identity.book.path
+                if type(bp) == "string" then epub_path = bp end
+            end
+            if epub_path:lower():match("%.epub$") and not epub_path:find("/.moon/", 1, true) then
+                local stamp = self:stampOf(cfg)
+                if readNum(epub_path .. ".ctmode") ~= stamp then
+                    logger.info("s2t: auto epub", epub_path)
+                    self._busy = epub_path
+                    self:runMoonJob("epub", epub_path, cfg)
+                end
+                return
+            end
+
+            local cdir = self:currentChapterDir()
+            if cdir then
+                self:autoConvertDir(cdir, cfg)
+            elseif f:find("/.moon/cache/", 1, true) and f:match("%d+%.html$") then
+                self:autoPrepare(f)
+            end
+        end)
+        UIManager:scheduleIn(3, tick)
+    end
+    UIManager:scheduleIn(3, tick)
+end
+
+function Qimao:onReaderReady()
+    pcall(self.startAutoWatch, self)
+end
+
 function Qimao:init()
     self.ui.menu:registerToMainMenu(self)
     local okp, hooked = pcall(self.hookPanel, self)
     if not okp or not hooked then
         logger.warn("s2t: panel hook skipped", hooked)
     end
+    pcall(self.startAutoWatch, self)
     local ok, installed = pcall(self.installHooks, self)
     if not ok or not installed then
         logger.warn("s2t: hooks not installed", installed)
