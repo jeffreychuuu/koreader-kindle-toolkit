@@ -431,37 +431,9 @@ function Qimao:withNetwork(fn)
 end
 
 function Qimao:runSilentEpub(path, cfg)
-    local okJ, Job = pcall(require, "workers.job")
-    if not okJ or type(Job) ~= "table" then
-        local ok = pcall(self.convertEpubBlocking, self, path, cfg)
-        if ok then self:reloadCurrent() end
-        return
-    end
     self._busy = path
     logger.info("s2t: auto epub job start", path)
-    Job.run(function()
-        return { n = self:convertEpubBlocking(path, cfg) or 0 }
-    end, {
-        name = "s2t.auto",
-        kind = "heavy",
-        on_done = function(res)
-            self._busy = nil
-            self:reloadCurrent()
-            logger.info("s2t: auto epub done", tostring(res and res.n))
-            UIManager:show(Notification:new{
-                text = T(_("翻譯完成，已重新載入（%1 個檔案）。"), tostring(res and res.n or 0)),
-                timeout = 4,
-            })
-        end,
-        on_failed = function(err)
-            self._busy = nil
-            logger.warn("s2t: auto epub failed", tostring(err))
-            UIManager:show(Notification:new{
-                text = T(_("翻譯失敗：%1"), tostring(err)),
-                timeout = 5,
-            })
-        end,
-    })
+    self:runMoonJob("epub", path, cfg, true)
 end
 
 function Qimao:autoPrepareEpub(file, cfg)
@@ -1404,7 +1376,7 @@ function Qimao:bookTitle()
     return (base:gsub("%.[Ee][Pp][Uu][Bb]$", ""))
 end
 
-function Qimao:runMoonJob(kind, path, cfg)
+function Qimao:runMoonJob(kind, path, cfg, quiet)
     if kind == "epub" then
         local cur = readNum(self:epubPaths(path).ctmode)
         local want = self:stampOf(cfg)
@@ -1487,6 +1459,22 @@ function Qimao:runMoonJob(kind, path, cfg)
             end
         end,
     }
+    if quiet then
+        -- 只登記到背景工作清單，唔彈對話框
+        local okT, Tasks = pcall(require, "workers.tasks")
+        if okT and type(Tasks) == "table" and Tasks.enqueue then
+            local task, why = Tasks.enqueue(spec)
+            if not task then
+                logger.warn("s2t: enqueue failed", tostring(why))
+                UIManager:show(Notification:new{
+                    text = T(_("無法加入背景工作：%1"), tostring(why)),
+                    timeout = 4,
+                })
+            end
+            return
+        end
+    end
+
     local okStart, errStart = pcall(Dialog.start, spec)
     if not okStart then
         logger.warn("s2t: task dialog start failed:", tostring(errStart))
@@ -2051,6 +2039,51 @@ function Qimao:autoConvertDir(dir, cfg)
         local okJ, Job = pcall(require, "workers.job")
         if okJ and type(Job) == "table" then
             logger.info("s2t: chapter translate job start", dir)
+            local okT, Tasks = pcall(require, "workers.tasks")
+            if okT and type(Tasks) == "table" and Tasks.enqueue then
+                Tasks.enqueue({
+                    key = "s2t\0dir\0" .. dir .. "\0" .. tostring(os.time()),
+                    kind = "convert",
+                    title = self:bookTitle(),
+                    restartable = false,
+                    run = function(report, finish)
+                        report(_("正在翻譯…"), 0, 0)
+                        local job = Job.run(function(progress)
+                            local function cb(cur, total)
+                                pcall(progress, { count = cur, total = total or 0 })
+                            end
+                            return { n = self:convertDirBlocking(dir, job_cfg, cb) or 0 }
+                        end, {
+                            name = "s2t.translate",
+                            kind = "heavy",
+                            on_done = function(res)
+                                finish({ ok = true, n = res and res.n or 0 })
+                            end,
+                            on_failed = function(err)
+                                finish({ ok = false, err = err })
+                            end,
+                        })
+                        return { cancel = function() job:cancel() end }
+                    end,
+                    on_done = function(result)
+                        self._tr_busy = nil
+                        if result and result.ok then
+                            pcall(self.reloadCurrent, self)
+                            UIManager:show(Notification:new{
+                                text = T(_("本章翻譯完成（%1 章）。"), tostring(result.n or 0)),
+                                timeout = 3,
+                            })
+                        else
+                            logger.warn("s2t: translate chapter failed", tostring(result and result.err))
+                            UIManager:show(Notification:new{
+                                text = T(_("翻譯失敗：%1"), tostring(result and result.err or "?")),
+                                timeout = 5,
+                            })
+                        end
+                    end,
+                })
+                return
+            end
             Job.run(function()
                 return { n = self:convertDirBlocking(dir, job_cfg) or 0 }
             end, {
