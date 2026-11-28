@@ -84,9 +84,15 @@ function M.sameLanguage(target, source_lang)
     local b = (M.languageCode(source_lang) or ""):lower()
     if a == "" or b == "" then return false end
     if a == b then return true end
-    local ta, tb = M.targetScript(target), M.scriptFromLang(source_lang)
-    if ta and tb then return ta == tb end
-    return false
+    -- 中文：以簡／繁字體判斷（zh-Hant vs zh-TW 相同、zh-Hant vs zh-CN 不同）
+    if M.isChineseLang(a) and M.isChineseLang(b) then
+        local ta, tb = M.targetScript(target), M.scriptFromLang(source_lang)
+        if ta and tb then return ta == tb end
+        return false
+    end
+    -- 其他語言：比對主要子標籤（en vs en-US）
+    local pa, pb = a:match("^([%a]+)"), b:match("^([%a]+)")
+    return pa ~= nil and pa == pb
 end
 
 -- 中文書配中文目標 = 離線；其餘 = Edge
