@@ -1979,9 +1979,14 @@ function Qimao:addToMainMenu(menu_items)
         dbg("refresh_after_lang inst=%s stack=%s", tostring(inst ~= nil), tostring(stack and #stack or -1))
         if not inst then return end
         local ok, err = pcall(function()
-            if stack and #stack > 0 then
-                stack[#stack] = build_items()
-                dbg("parent table replaced, items=%d", #stack[#stack])
+            if stack then
+                for i = #stack, 1, -1 do
+                    if stack[i] and stack[i]._s2t_root then
+                        stack[i] = build_items()
+                        dbg("root table replaced at level %d, items=%d", i, #stack[i])
+                        break
+                    end
+                end
             end
             if inst.updateItems then inst:updateItems() end
         end)
@@ -1989,52 +1994,57 @@ function Qimao:addToMainMenu(menu_items)
     end
     local base_items = {
         {
-            text = _("自動轉換（開書／切章時）"),
+            text = _("自動翻譯（開書／切章時）"),
             checked_func = function() return isOn("auto") end,
             callback = function()
-                setToggle("auto", _("已開啟自動轉換。"), _("已關閉自動轉換。"))
-            end,
-        },
-        {
-            text = _("強制用 Edge 翻譯（忽略書本標明的語言）"),
-            checked_func = function() return isOn("force_online") end,
-            callback = function()
-                setToggle("force_online",
-                    _("已強制用 Edge 翻譯。"),
-                    _("已改回依書本語言判斷。"))
+                setToggle("auto", _("已開啟自動翻譯。"), _("已關閉自動翻譯。"))
             end,
         },
         convert_item,
         restore_item,
         {
-            text_func = function()
-                local cur = self:targetLang()
-                return cur == "" and _("目標語言：原文")
-                    or T(_("目標語言：%1"), LANG_NAME[cur] or cur)
-            end,
-            sub_item_table_func = function()
-                local items = {
-                    {
-                        text = _("原文（不轉換）"), radio = true,
-                        checked_func = function() return self:targetLang() == "" end,
-                        callback = function(inst)
-                            self:setLang("")
-                            refresh_after_lang(inst)
-                        end,
-                    },
-                }
-                for _i, item in ipairs(LANGS) do
-                    items[#items + 1] = {
-                        text = item.name, radio = true,
-                        checked_func = function() return self:targetLang() == item.code end,
-                        callback = function(inst)
-                            self:setLang(item.code)
-                            refresh_after_lang(inst)
-                        end,
-                    }
-                end
-                return items
-            end,
+            text = _("翻譯設定"),
+            sub_item_table = {
+                {
+                    text_func = function()
+                        local cur = self:targetLang()
+                        return cur == "" and _("目標語言：原文")
+                            or T(_("目標語言：%1"), LANG_NAME[cur] or cur)
+                    end,
+                    sub_item_table_func = function()
+                        local items = {
+                            {
+                                text = _("原文（不轉換）"), radio = true,
+                                checked_func = function() return self:targetLang() == "" end,
+                                callback = function(inst)
+                                    self:setLang("")
+                                    refresh_after_lang(inst)
+                                end,
+                            },
+                        }
+                        for _i, item in ipairs(LANGS) do
+                            items[#items + 1] = {
+                                text = item.name, radio = true,
+                                checked_func = function() return self:targetLang() == item.code end,
+                                callback = function(inst)
+                                    self:setLang(item.code)
+                                    refresh_after_lang(inst)
+                                end,
+                            }
+                        end
+                        return items
+                    end,
+                },
+                {
+                    text = _("強制用 Edge 翻譯（忽略書本標明的語言）"),
+                    checked_func = function() return isOn("force_online") end,
+                    callback = function()
+                        setToggle("force_online",
+                            _("已強制用 Edge 翻譯。"),
+                            _("已改回依書本語言判斷。"))
+                    end,
+            },
+            },
         },
         {
             text = _("翻譯時一併重新排版（清理源頭樣式）"),
@@ -2110,6 +2120,7 @@ function Qimao:addToMainMenu(menu_items)
             end
         end
         -- 由子選單返回時 KOReader 會用 refresh_func 重建（見 TouchMenu:backToUpperMenu）
+        out._s2t_root = true
         out.needs_refresh = true
         out.refresh_func = build_items
         return out
