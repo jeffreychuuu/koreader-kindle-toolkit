@@ -1876,14 +1876,17 @@ function Qimao:addToMainMenu(menu_items)
     -- 標點設定只適用於中文目標，其他語言不顯示
     local build_items   -- 前向宣告：語言回呼要即時重建父層項目表
     local function refresh_after_lang(inst)
+        local stack = inst and inst.item_table_stack
+        dbg("refresh_after_lang inst=%s stack=%s", tostring(inst ~= nil), tostring(stack and #stack or -1))
         if not inst then return end
-        local stack = inst.item_table_stack
-        if stack and #stack > 0 and build_items then
-            stack[#stack] = build_items()   -- 換掉父層那張表
-        end
-        if inst.updateItems then
-            pcall(function() inst:updateItems() end)
-        end
+        local ok, err = pcall(function()
+            if stack and #stack > 0 then
+                stack[#stack] = build_items()
+                dbg("parent table replaced, items=%d", #stack[#stack])
+            end
+            if inst.updateItems then inst:updateItems() end
+        end)
+        dbg("refresh_after_lang ok=%s err=%s", tostring(ok), tostring(err))
     end
     local base_items = {
         {
