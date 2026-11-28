@@ -2034,10 +2034,12 @@ function Qimao:needsOnline(kind, path, cfg)
 end
 
 -- 使用 Edge 前詢問一次：說明需要聯網及所需時間，可選擇背景進行
-function Qimao:confirmOnline(cfg, path, on_choice)
+-- force=true：使用者主動按「轉換本書」，即使之前取消過都要再問
+function Qimao:confirmOnline(cfg, path, on_choice, force)
     path = pathKey(path)
     if tonumber(cfg.confirm_online) ~= 1 then return on_choice("background") end
-    if CONFIRMED[path] or DECLINED[path] or ASKING[path] then return end
+    if CONFIRMED[path] or ASKING[path] then return end
+    if DECLINED[path] and not force then return end
     ASKING[path] = true
     logger.info("s2t: asking for online confirm", path)
     local box
@@ -2074,7 +2076,7 @@ function Qimao:startJob(kind, path, cfg)
     if not self:needsOnline(kind, path, cfg) then
         return run("foreground")
     end
-    self:confirmOnline(cfg, path, run)
+    self:confirmOnline(cfg, path, run, true)
 end
 
 function Qimao:autoConvertDir(dir, cfg)
