@@ -187,8 +187,14 @@ function Qimao:autoPrepareEpub(file, cfg)
     dbg("autoPrepareEpub ctmode=%s stamp=%s lang=%s s2t=%s", tostring(done), tostring(stamp),
         tostring(cfg.lang), tostring(cfg.s2t))
     if done == stamp then
-        logger.info("translate: epub already converted, skip", file)
-        return
+        -- 設定相同，但檔案可能被替換過（USB 覆蓋、重新匯入）：mtime 比標記新就要重做
+        local epub_mtime = lfs.attributes(file, "modification") or 0
+        local marker_mtime = lfs.attributes(P.ctmode, "modification") or 0
+        if epub_mtime <= marker_mtime then
+            logger.info("translate: epub already converted, skip", file)
+            return
+        end
+        logger.info("translate: epub changed since last conversion, redo", file)
     end
     if self:alreadyTargetLang("epub", file, cfg) then
         logger.info("translate: already target language, skip", file)
