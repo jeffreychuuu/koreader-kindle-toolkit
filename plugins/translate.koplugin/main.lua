@@ -1874,6 +1874,17 @@ function Qimao:addToMainMenu(menu_items)
 
 
     -- 標點設定只適用於中文目標，其他語言不顯示
+    local build_items   -- 前向宣告：語言回呼要即時重建父層項目表
+    local function refresh_after_lang(inst)
+        if not inst then return end
+        local stack = inst.item_table_stack
+        if stack and #stack > 0 and build_items then
+            stack[#stack] = build_items()   -- 換掉父層那張表
+        end
+        if inst.updateItems then
+            pcall(function() inst:updateItems() end)
+        end
+    end
     local base_items = {
         {
             text = _("自動轉換（開書／切章時）"),
@@ -1904,14 +1915,20 @@ function Qimao:addToMainMenu(menu_items)
                     {
                         text = _("原文（不轉換）"), radio = true,
                         checked_func = function() return self:targetLang() == "" end,
-                        callback = function() self:setLang("") end,
+                        callback = function(inst)
+                            self:setLang("")
+                            refresh_after_lang(inst)
+                        end,
                     },
                 }
                 for _i, item in ipairs(LANGS) do
                     items[#items + 1] = {
                         text = item.name, radio = true,
                         checked_func = function() return self:targetLang() == item.code end,
-                        callback = function() self:setLang(item.code) end,
+                        callback = function(inst)
+                            self:setLang(item.code)
+                            refresh_after_lang(inst)
+                        end,
                     }
                 end
                 return items
@@ -2012,7 +2029,7 @@ function Qimao:addToMainMenu(menu_items)
         },
     }
 
-    local function build_items()
+    function build_items()
         local chinese_target = Trans.targetScript(self:targetLang()) ~= nil
         local out = {}
         for _i, item in ipairs(base_items) do
