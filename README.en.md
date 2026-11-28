@@ -122,7 +122,7 @@ bidir = 1           # keep one cached copy per language, instant switching
 ├ punctuation ▸            only shown for Chinese targets
 ├ re-typeset this book only (no translation)
 ├ typography ▸            clean source styles when translating (checkbox)
-├ retention ▸
+├ files kept ▸
 │   ├ keep .orig backups
 │   └ keep per-language caches
 ├ caches & backups ▸

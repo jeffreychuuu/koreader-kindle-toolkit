@@ -2083,7 +2083,7 @@ function Qimao:addToMainMenu(menu_items)
             },
         },
         {
-            text = _("保留設定"),
+            text = _("保留檔案"),
             sub_item_table = {
                 {
                     text = _("保留原文備份"),
