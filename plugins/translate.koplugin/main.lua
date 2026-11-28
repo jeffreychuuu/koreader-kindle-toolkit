@@ -20,6 +20,7 @@ local Conv = require("s2t_convert")
 local Cache = require("s2t_cache")
 local Fs = require("s2t_fsutil")
 local Html = require("s2t_html")
+local Epub = require("s2t_epub")
 
 local LANGS = Cfg.LANGS
 local LANG_NAME = Cfg.LANG_NAME
@@ -109,61 +110,12 @@ local function isChapterDir(dir)
     return false
 end
 
--- marker 格式："<stamp>:<maxIdx>"（stamp 由目標語言、標點、半形設定混合而成）
+-- marker 格式："<stamp>:<maxIdx>"
 local readMarker = Fs.readMarker
 local writeMarker = Fs.writeMarker
 local readNum = Fs.readNum
 local writeNum = Fs.writeNum
 local copyFile = Fs.copy
-
--- ── 目錄工具 ─────────────────────────────────────────────
-local function isChapterDir(dir)
-    local ok, iter, entry = pcall(lfs.dir, dir)
-    if not ok then return false end
-    for name in iter, entry do
-        if name:match("^%d+%.html$") then return true end
-    end
-    return false
-end
-
--- marker 格式："<stamp>:<maxIdx>"（stamp 由目標語言、標點、半形設定混合而成）
-local function readMarker(path)
-    local f = io.open(path, "r")
-    if not f then return nil, 0 end
-    local v = f:read("*a") or ""
-    f:close()
-    local stamp, maxidx = v:match("(%d+):(%d+)")
-    if stamp then return tonumber(stamp), tonumber(maxidx) or 0 end
-    local n = v:match("%d+")
-    return n and tonumber(n) or nil, 0
-end
-
-local function writeMarker(path, stamp, maxidx)
-    local f = io.open(path, "w")
-    if f then f:write(string.format("%d:%d", stamp, maxidx or 0)); f:close() end
-end
-
-local function readNum(path)
-    local f = io.open(path, "r")
-    if not f then return nil end
-    local v = f:read("*a"); f:close()
-    return tonumber((v or ""):match("%d+"))
-end
-
-local function writeNum(path, v)
-    local f = io.open(path, "w")
-    if f then f:write(tostring(v)); f:close() end
-end
-
-local function copyFile(src, dst)
-    local a = io.open(src, "rb")
-    if not a then return false end
-    local data = a:read("*a"); a:close()
-    local b = io.open(dst, "wb")
-    if not b then return false end
-    b:write(data); b:close()
-    return true
-end
 
 -- 逐檔轉換：mode 改變時全部由 .orig 重建；否則只處理未有 .orig 的新章節
 function Qimao:ensureDir(dir, mode, clean, quotes, halfwidth, keep_orig, lang, force_online)
@@ -288,76 +240,6 @@ function Qimao:autoPrepareEpub(file, cfg)
     end)
 end
 
--- ── 本地 EPUB ────────────────────────────────────────────
-local function getArchiver()
-    local ok, mod = pcall(require, "ffi/archiver")
-    if ok and mod then return mod end
-    return nil
-end
-
-local function isEpubPath(p)
-    return type(p) == "string" and p:lower():match("%.epub$") ~= nil
-end
-
-function Qimao:autoPrepare(file)
-    local cfg = self:readCfg()
-    dbg("autoPrepare file=%s auto=%s", tostring(file), tostring(cfg.auto))
-    if type(file) == "string" then SKIP_AUTO[pathKey(file)] = nil end
-    if tonumber(cfg.auto) ~= 1 then return end
-    if type(file) ~= "string" then return end
-    if isEpubPath(file) and not file:find("/.moon/cache/", 1, true) then
-        local ok, err = pcall(self.autoPrepareEpub, self, file, cfg)
-        if not ok then
-            logger.warn("s2t: autoPrepareEpub failed", tostring(err))
-        end
-        return
-    end
-    if not file:find("/.moon/cache/", 1, true) then return end
-    local name = file:match("([^/]+)$") or ""
-    if not name:match("^%d+%.html$") then return end
-    local dir = file:match("^(.*)/[^/]+$")
-    if not dir then return end
-    local mode = tonumber(cfg.s2t) or 0
-    local kv = parseKv(dir .. "/" .. MARKER)
-    if kv and kv.s2t ~= nil then mode = tonumber(kv.s2t) or 0 end
-    local ok, n = pcall(self.ensureDir, self, dir, mode, tonumber(cfg.clean) or 0, tonumber(cfg.quotes) or 0, tonumber(cfg.halfwidth) or 0,
-        tonumber(cfg.keep_orig) or 0, cfg.lang or "", tonumber(cfg.force_online) or 0)
-    if not ok then
-        logger.warn("s2t: ensureDir failed", n)
-    else
-        logger.info("s2t: auto converted", tostring(n), "mode=" .. tostring(mode), dir)
-    end
-end
-
-function Qimao:installHooks()
-    local ok, ReaderUI = pcall(require, "apps/reader/readerui")
-    if not ok or type(ReaderUI) ~= "table" then return false end
-    for _idx, name in ipairs({ "showReader", "switchDocument" }) do
-        local orig = ReaderUI[name]
-        if type(orig) == "function" and not ReaderUI["_ct_" .. name] then
-            ReaderUI["_ct_" .. name] = true
-            ReaderUI[name] = function(self_, file, ...)
-                local plugin = CURRENT
-                if plugin then pcall(plugin.autoPrepare, plugin, file) end
-                return orig(self_, file, ...)
-            end
-        end
-    end
-    return true
-end
-
-function Qimao:stampOf(cfg)
-    -- 影響輸出的所有設定都要入 stamp，否則切換後會誤用舊快取
-    local flags = (tonumber(cfg.s2t) or 0) * 16
-        + (tonumber(cfg.quotes) or 0) * 8
-        + (tonumber(cfg.halfwidth) or 0) * 4
-        + (tonumber(cfg.clean) or 0) * 2
-        + (tonumber(cfg.force_online) or 0)
-    local h = 0
-    local lang = tostring(cfg.lang or "")
-    for i = 1, #lang do h = (h * 37 + lang:byte(i)) % 100000 end
-    return h * 1000 + flags
-end
 
 -- ── 翻譯 ────────────────────────────────────────────────
 
@@ -394,69 +276,19 @@ end
 
 
 function Qimao:epubLanguage(path)
-    self._langcache = self._langcache or {}
-    local cached = self._langcache[path]
-    if cached ~= nil then return cached or nil end
-    local A = getArchiver()
-    if not A then return nil end
-    local rd = A.Reader:new{}
-    if not rd:open(path) then return nil end
-    local lang
-    for _i = 1, 60 do
-        local entry = rd:next()
-        if not entry then break end
-        if entry.mode == "file" and entry.path:lower():match("%.opf$") then
-            local data = rd:extractToMemory(entry.path)
-            if data then
-                lang = data:match("<dc:language[^>]*>%s*([^<%s]+)")
-            end
-            break
-        end
-    end
-    rd:close()
-    self._langcache[path] = lang or false
-    return lang
+    return Epub.language(self, path)
 end
 
--- 已開啟的書可直接問 KOReader
 function Qimao:bookLanguage(path)
-    local d = self.ui and self.ui.document
-    local props = self.ui and self.ui.doc_props
-    if d and props and (d.file == path) and type(props.language) == "string" and props.language ~= "" then
-        return props.language
-    end
-    return self:epubLanguage(path)
+    return Epub.bookLanguage(self, path)
 end
 
--- 書本級判斷：中文書 + 中文目標 = 離線簡繁；其餘 = Edge 翻譯
--- 目前內文是否中文（metadata 會過期，一律看內容）。以 mtime 做快取避免重複掃 zip
 function Qimao:epubChineseContent(path)
-    self._zh_cache = self._zh_cache or {}
-    local mtime = lfs.attributes(path, "modification") or 0
-    local key = tostring(path) .. "|" .. tostring(mtime)
-    if self._zh_cache[key] ~= nil then return self._zh_cache[key] end
-    local value = self:htmlIsChinese(self:epubSample(path) or "")
-    self._zh_cache[key] = value
-    return value
+    return Epub.chineseContent(self, path)
 end
-
 
 function Qimao:epubIsChinese(path)
-    local A = getArchiver()
-    if not A then return false end
-    local rd = A.Reader:new{}
-    if not rd:open(path) then return false end
-    local sample
-    for _i = 1, 40 do
-        local entry = rd:next()
-        if not entry then break end
-        if entry.mode == "file" and entry.path:lower():match("%.x?html$") then
-            local data = rd:extractToMemory(entry.path)
-            if data and #data > 200 then sample = data; break end
-        end
-    end
-    rd:close()
-    return self:htmlIsChinese(sample)
+    return Epub.isChineseBySample(self, path)
 end
 
 function Qimao:convertEpubFile(path, cfg)
@@ -738,95 +570,15 @@ function Qimao:chapterSample(dir)
 end
 
 function Qimao:epubSample(path)
-    local A = getArchiver()
-    if not A then return nil end
-    local rd = A.Reader:new{}
-    if not rd:open(path) then return nil end
-    local parts, total = {}, 0
-    while total < 12000 do
-        local e = rd:next()
-        if not e then break end
-        if e.mode == "file" and e.size and e.size > 400 and e.path:lower():match("%.x?html$") then
-            local data = rd:extractToMemory(e.path)
-            if data and #data > 400 then
-                local txt = stripTags(data:sub(1, 16384))
-                if #txt > 100 then
-                    parts[#parts + 1] = txt
-                    total = total + #txt
-                end
-            end
-        end
-    end
-    rd:close()
-    if #parts == 0 then return nil end
-    return table.concat(parts, " ")
+    return Epub.sample(path)
 end
 
--- 本地書的備份與快取放在月讀的工作目錄，刪書時由月讀一併清走
 function Qimao:epubPaths(path)
-    local okP, Paths = pcall(require, "utils.paths")
-    if okP and type(Paths) == "table" and Paths.bookWorkDir then
-        local okD, dir = pcall(Paths.bookWorkDir, path, "local")
-        if okD and type(dir) == "string" then
-            pcall(Paths.ensureDir, dir)
-            if lfs.attributes(dir, "mode") == "directory" then
-                local t = {
-                    dir = dir,
-                    orig = dir .. "/book.orig",
-                    s2t = dir .. "/book.s2t",
-                    s2t_stamp = dir .. "/book.s2t.stamp",
-                    t2s = dir .. "/book.t2s",
-                    t2s_stamp = dir .. "/book.t2s.stamp",
-                    ctmode = dir .. "/state",
-                }
-                -- 舊版放在 EPUB 旁邊的 sidecar：搬到工作目錄（先搬原文，避免失去備份）
-                local legacy = {
-                    { path .. ".orig", t.orig },
-                    { path .. ".s2t", t.s2t },
-                    { path .. ".s2t.stamp", t.s2t_stamp },
-                    { path .. ".t2s", t.t2s },
-                    { path .. ".t2s.stamp", t.t2s_stamp },
-                    { path .. ".ctmode", t.ctmode },
-                }
-                for _i, pair in ipairs(legacy) do
-                    if lfs.attributes(pair[1], "mode") == "file" then
-                        if lfs.attributes(pair[2], "mode") ~= "file" then
-                            copyFile(pair[1], pair[2])
-                        end
-                        os.remove(pair[1])
-                    end
-                end
-                return t
-            end
-        end
-    end
-    return {
-        dir = (path:match("^(.*)/[^/]+$") or "."),
-        orig = path .. ".orig",
-        s2t = path .. ".s2t",
-        s2t_stamp = path .. ".s2t.stamp",
-        t2s = path .. ".t2s",
-        t2s_stamp = path .. ".t2s.stamp",
-        ctmode = path .. ".ctmode",
-    }
+    return Epub.paths(self, path)
 end
 
--- 數 EPUB 內有多少個 xhtml 檔（只掃目錄，唔解壓），用來做進度分母
 function Qimao:epubTextCount(path)
-    local A = getArchiver()
-    if not A then return 0 end
-    local rd = A.Reader:new{}
-    if not rd:open(path) then return 0 end
-    local n = 0
-    while true do
-        local entry = rd:next()
-        if not entry then break end
-        if entry.mode == "file" and entry.path:lower():match("%.x?html$") then
-            n = n + 1
-        end
-    end
-    rd:close()
-    return n
+    return Epub.textCount(path)
 end
 
 -- ── 獨立排版（只清理源頭樣式，不翻譯）────────────────────
