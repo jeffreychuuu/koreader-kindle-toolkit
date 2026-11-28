@@ -42,9 +42,6 @@ local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 -- 所以以下狀態全部放在模組層級共用。
 local CURRENT              -- 目前 reader 使用的實例
 local WATCHER_STARTED = false
-local ASKING = {}          -- 正在詢問的檔案
-local DECLINED = {}        -- 使用者取消，本次開書不再問
-local CONFIRMED = {}       -- 已確認，本次開書不再問
 local BUSY = {}            -- 已排入工作的檔案，避免重複入隊
 
 -- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
@@ -120,8 +117,6 @@ function Qimao:setLang(lang)
     elseif cfg.lang == "zh-Hans" then cfg.s2t = 2
     else cfg.s2t = 0 end
     self:writeCfg(cfg)
-    for k in pairs(DECLINED) do DECLINED[k] = nil end
-    for k in pairs(CONFIRMED) do CONFIRMED[k] = nil end
     for k in pairs(BUSY) do BUSY[k] = nil end
 end
 
@@ -451,7 +446,6 @@ function Qimao:withNetwork(fn)
 end
 
 function Qimao:runSilentEpub(path, cfg)
-    BUSY[pathKey(path)] = true
     logger.info("s2t: auto epub job start", path)
     self:runMoonJob("epub", path, cfg, true)
 end
@@ -474,27 +468,9 @@ function Qimao:autoPrepareEpub(file, cfg)
         return
     end
     logger.info("s2t: auto epub", file)
-    local key = pathKey(file)
-    if self:needsOnline("epub", file, cfg) and tonumber(cfg.confirm_online) == 1
-        and not CONFIRMED[key] then
-        local plugin = self
-        -- 開啟書籍時不宜彈出對話框，待畫面穩定後再詢問
-        UIManager:scheduleIn(2, function()
-            plugin:confirmOnline(cfg, file, function(mode)
-                CONFIRMED[key] = true
-                UIManager:show(Notification:new{
-                    text = _("已開始背景翻譯，完成後會自動重新載入。"),
-                    timeout = 4,
-                })
-                plugin:withNetwork(function()
-                    if mode == "background" then
-                        plugin:runSilentEpub(file, cfg)
-                    else
-                        plugin:runMoonJob("epub", file, cfg)
-                    end
-                end)
-            end)
-        end)
+    if self:needsOnline("epub", file, cfg) then
+        -- 需要 Edge：開進度視窗，使用者可轉背景或取消
+        self:startJob("epub", file, cfg)
         return
     end
     self:runSilentEpub(file, cfg)
@@ -1422,6 +1398,15 @@ function Qimao:bookTitle()
 end
 
 function Qimao:runMoonJob(kind, path, cfg, quiet)
+    local busy_key = pathKey(path)
+    if BUSY[busy_key] then
+        UIManager:show(Notification:new{
+            text = _("這本書已在翻譯中，請稍候。"),
+            timeout = 3,
+        })
+        return
+    end
+    local online = self:needsOnline(kind, path, cfg)
     if kind == "epub" then
         local cur = readNum(self:epubPaths(path).ctmode)
         local want = self:stampOf(cfg)
@@ -1468,7 +1453,9 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         key = "s2t\0" .. kind .. "\0" .. path .. "\0" .. tostring(os.time()),
         kind = "convert",
         title = self:bookTitle(),
+        text = online and _("使用 Edge 線上翻譯（需聯網），可轉到背景繼續閱讀") or nil,
         restartable = false,
+        cancellable = true,
         run = function(report, finish)
             report(_("正在轉換…"), 0, 0)
             local job = Job.run(function(progress)
@@ -1501,7 +1488,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
             return { cancel = function() job:cancel() end }
         end,
         on_done = function(result)
-            BUSY[pathKey(path)] = nil
+            BUSY[busy_key] = nil
             if result and result.ok then
                 plugin:reloadCurrent()
                 if (result.n or 0) == 0 then
@@ -1539,6 +1526,7 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         end
     end
 
+    BUSY[busy_key] = true
     local okStart, errStart = pcall(Dialog.start, spec)
     if not okStart then
         logger.warn("s2t: task dialog start failed:", tostring(errStart))
@@ -1847,7 +1835,7 @@ function Qimao:addToMainMenu(menu_items)
             end,
         },
         {
-            text = _("Edge 翻譯前詢問（可選擇背景進行）"),
+            text = _("Edge 翻譯時顯示進度視窗（可轉背景或取消）"),
             checked_func = function() return isOn("confirm_online") end,
             callback = function()
                 setToggle("confirm_online",
@@ -2034,49 +2022,12 @@ function Qimao:needsOnline(kind, path, cfg)
 end
 
 -- 使用 Edge 前詢問一次：說明需要聯網及所需時間，可選擇背景進行
--- force=true：使用者主動按「轉換本書」，即使之前取消過都要再問
-function Qimao:confirmOnline(cfg, path, on_choice, force)
-    path = pathKey(path)
-    if tonumber(cfg.confirm_online) ~= 1 then return on_choice("background") end
-    if CONFIRMED[path] or ASKING[path] then return end
-    if DECLINED[path] and not force then return end
-    ASKING[path] = true
-    logger.info("s2t: asking for online confirm", path)
-    local box
-    box = ConfirmBox:new{
-        -- 必須揀「背景翻譯」或「取消」才會關閉；點空白處不再關掉
-        dismissable = false,
-        text = _("本書需要使用 Edge 線上翻譯，必須聯網，一本書可能需要數分鐘。\n\n是否在背景進行？"),
-        ok_text = _("背景翻譯"),
-        cancel_text = _("取消"),
-        ok_callback = function()
-            ASKING[path] = nil
-            logger.info("s2t: online confirmed", path)
-            on_choice("background")
-        end,
-        cancel_callback = function()
-            ASKING[path] = nil
-            DECLINED[path] = true
-        end,
-    }
-    -- 若被其他原因關掉（例如切換文件），下次 tick 可以再問
-    local orig_close = box.onCloseWidget
-    box.onCloseWidget = function(self_)
-        ASKING[path] = nil
-        if orig_close then return orig_close(self_) end
-    end
-    UIManager:show(box)
-end
 
 -- 手動轉換：需要 Edge 就先問
 function Qimao:startJob(kind, path, cfg)
-    local function run(mode)
-        self:withNetwork(function() self:runMoonJob(kind, path, cfg, mode == "background") end)
-    end
-    if not self:needsOnline(kind, path, cfg) then
-        return run("foreground")
-    end
-    self:confirmOnline(cfg, path, run, true)
+    -- confirm_online = 1：開進度視窗（可轉背景或取消）；0：直接背景跑
+    local quiet = tonumber(cfg.confirm_online) ~= 1
+    self:withNetwork(function() self:runMoonJob(kind, path, cfg, quiet) end)
 end
 
 function Qimao:autoConvertDir(dir, cfg)
@@ -2108,22 +2059,8 @@ function Qimao:autoConvertDir(dir, cfg)
         clean = tonumber(cfg.clean) or 0, quotes = tonumber(cfg.quotes) or 0,
         halfwidth = tonumber(cfg.halfwidth) or 0, keep_orig = tonumber(cfg.keep_orig) or 0,
     }
-    local function launch_online(mode)
-        local busy_key = pathKey(dir)
-        if BUSY[busy_key] then return end
-        BUSY[busy_key] = true
-        self:runMoonJob("dir", dir, cfg, mode == "background")
-    end
     if online then
-        local dir_key = pathKey(dir)
-        if tonumber(cfg.confirm_online) == 1 and not CONFIRMED[dir_key] then
-            self:confirmOnline(cfg, dir, function(mode)
-                CONFIRMED[dir_key] = true
-                self:withNetwork(function() launch_online(mode) end)
-            end)
-            return 0
-        end
-        self:withNetwork(function() launch_online("background") end)
+        self:startJob("dir", dir, cfg)
         return 0
     end
     local ok, n = pcall(self.convertDirBlocking, self, dir, job_cfg)
