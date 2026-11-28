@@ -1065,14 +1065,14 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         return 0, ""
     end
 
-    -- 雙向快取：方向對應的成品 + stamp 記錄（翻譯有自己一份，語言入檔名）
+    -- 語言快取：每種語言一份成品 + stamp 記錄（關閉 bidir 時直接寫入原檔）
     local cache, cache_stamp
-    if online then
+    if online and bidir then
         cache, cache_stamp = self:trPaths(P.dir, target)
     end
     logger.info("s2t: convert epub start", tostring(mode), tostring(stamp), "bidir=" .. tostring(bidir),
         "target=" .. tostring(target), "online=" .. tostring(online))
-    if online or (bidir and (mode == 1 or mode == 2)) then
+    if cache or (bidir and (mode == 1 or mode == 2)) then
         if not cache then
             cache = (mode == 1) and P.s2t or P.t2s
             cache_stamp = (mode == 1) and P.s2t_stamp or P.t2s_stamp
@@ -1811,12 +1811,12 @@ function Qimao:addToMainMenu(menu_items)
                         end,
                     },
                     {
-                        text = _("保留雙向快取"),
+                        text = _("保留語言快取（切換目標語言時即時套用）"),
                         checked_func = function() return isOn("bidir") end,
                         callback = function()
                             setToggle("bidir",
-                                _("已開啟雙向快取（每本書多佔一份空間）。"),
-                                _("已關閉雙向快取（切換方向需重轉）。"))
+                                _("已保留語言快取（每種語言多佔一份空間）。"),
+                                _("已關閉語言快取（切換目標語言需重新翻譯）。"))
                         end,
                     },
                 },
