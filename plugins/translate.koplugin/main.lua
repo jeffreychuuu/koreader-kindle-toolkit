@@ -673,11 +673,17 @@ function Qimao:bookLanguage(path)
 end
 
 -- 書本級判斷：中文書 + 中文目標 = 離線簡繁；其餘 = Edge 翻譯
-function Qimao:bookIsChinese(path)
-    local lang = self:bookLanguage(path)
-    if lang then return self:isChineseLang(lang), lang end
-    return self:epubIsChinese(path), nil
+-- 目前內文是否中文（metadata 會過期，一律看內容）。以 mtime 做快取避免重複掃 zip
+function Qimao:epubChineseContent(path)
+    self._zh_cache = self._zh_cache or {}
+    local mtime = lfs.attributes(path, "modification") or 0
+    local key = tostring(path) .. "|" .. tostring(mtime)
+    if self._zh_cache[key] ~= nil then return self._zh_cache[key] end
+    local value = self:htmlIsChinese(self:epubSample(path) or "")
+    self._zh_cache[key] = value
+    return value
 end
+
 
 function Qimao:epubIsChinese(path)
     local A = getArchiver()
@@ -1214,7 +1220,8 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
     -- 目標語言：以書本標明的語言優先，未標明時才抽樣
     local online = false
     if target ~= "" then
-        online = self:isOnlineTarget(target, (self:bookIsChinese(path)), cfg)
+        -- 用現在的內文判斷（metadata 不會更新，轉過語言後會過期）
+        online = self:isOnlineTarget(target, self:epubChineseContent(path), cfg)
     end
     local mode = (not online) and ((target == "zh-Hant" and 1) or (target == "zh-Hans" and 2) or 0) or 0
     local stamp = self:stampOf(cfg)
@@ -2299,7 +2306,7 @@ function Qimao:needsOnline(kind, path, cfg)
     if target == "" then return false end
     local chinese
     if kind == "epub" then
-        chinese = (self:bookIsChinese(path))
+        chinese = self:epubChineseContent(path)
     else
         chinese = self:htmlIsChinese(self:chapterSample(path) or "")
     end
