@@ -42,7 +42,8 @@ local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 -- 所以以下狀態全部放在模組層級共用。
 local CURRENT              -- 目前 reader 使用的實例
 local WATCHER_STARTED = false
-local BUSY = {}            -- 已排入工作的檔案，避免重複入隊
+local BUSY = {}            -- pathKey -> task key（避免重複入隊）
+local BUSY_SINCE = {}      -- pathKey -> os.time()（查不到任務時的保險）
 local STARTING = {}        -- 已排定延後啟動的檔案
 local SKIP_AUTO = {}       -- 改過語言、等重開書才自動轉換
 
@@ -132,6 +133,7 @@ function Qimao:setLang(lang)
     else cfg.s2t = 0 end
     self:writeCfg(cfg)
     for k in pairs(BUSY) do BUSY[k] = nil end
+    for k in pairs(BUSY_SINCE) do BUSY_SINCE[k] = nil end
     -- 改完語言唔好即刻重譯正在看的書，等重開書或用「立即轉換」
     local ui = CURRENT and CURRENT.ui
     local file = ui and ui.document and ui.document.file
@@ -1603,11 +1605,24 @@ end
 function Qimao:runMoonJob(kind, path, cfg, quiet)
     local busy_key = pathKey(path)
     if BUSY[busy_key] then
-        UIManager:show(Notification:new{
-            text = _("這本書已在翻譯中，請稍候。"),
-            timeout = 3,
-        })
-        return
+        -- 標記可能因任務被取消／worker 死亡而殘留，先向任務表查證
+        local still = false
+        local okT, Tasks = pcall(require, "workers.tasks")
+        if okT and type(Tasks) == "table" and Tasks.get then
+            local okG, task = pcall(Tasks.get, BUSY[busy_key])
+            still = okG and task ~= nil and task.state ~= "finished"
+        else
+            still = (os.time() - (BUSY_SINCE[busy_key] or 0)) < 600
+        end
+        if still then
+            UIManager:show(Notification:new{
+                text = _("這本書已在翻譯中，請稍候。"),
+                timeout = 3,
+            })
+            return
+        end
+        dbg("busy marker was stale, cleared")
+        BUSY[busy_key] = nil
     end
     local online = self:needsOnline(kind, path, cfg)
     if kind == "epub" then
@@ -1728,6 +1743,10 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         local okT, Tasks = pcall(require, "workers.tasks")
         if okT and type(Tasks) == "table" and Tasks.enqueue then
             local task, why = Tasks.enqueue(spec)
+            if task then
+                BUSY[busy_key] = spec.key
+                BUSY_SINCE[busy_key] = os.time()
+            end
             if not task then
                 logger.warn("s2t: enqueue failed", tostring(why))
                 UIManager:show(Notification:new{
@@ -1739,13 +1758,14 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
         end
     end
 
-    BUSY[busy_key] = true
     local okE, Tasks = pcall(require, "workers.tasks")
     local okStart, errStart, task, why
     if okE and type(Tasks) == "table" and Tasks.enqueue then
         task, why = Tasks.enqueue(spec)
         dbg("enqueue result=%s", tostring(task and "ok" or tostring(why)))
         if task then
+            BUSY[busy_key] = spec.key
+            BUSY_SINCE[busy_key] = os.time()
             okStart, errStart = pcall(Dialog.follow, task)
             -- 任務可能在對話框顯示前就結束（例如立即失敗），補一個結果提示
             if task.done then
@@ -1766,6 +1786,8 @@ function Qimao:runMoonJob(kind, path, cfg, quiet)
             })
         end
     else
+        BUSY[busy_key] = spec.key
+        BUSY_SINCE[busy_key] = os.time()
         okStart, errStart = pcall(Dialog.start, spec)
     end
     if not okStart then
