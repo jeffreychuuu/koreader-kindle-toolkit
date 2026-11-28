@@ -12,3 +12,5 @@ backup_kfx/
 backup_azw3/
 *.log
 meta_raw.txt
+categories.txt
+categories.txt.bak
