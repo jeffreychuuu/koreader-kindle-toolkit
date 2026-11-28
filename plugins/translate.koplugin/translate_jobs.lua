@@ -22,6 +22,7 @@ local Jobs = {}
 local BUSY = {}         -- key -> task key
 local BUSY_SINCE = {}   -- key -> os.time()
 local STARTING = {}     -- key -> true（延後啟動中）
+local LAST_ZERO = {}    -- key -> os.time()（上次跑完但沒有實際工作）
 
 function Jobs.isStarting(key)
     return STARTING[key] == true
@@ -177,6 +178,11 @@ function Jobs.run(ctx, kind, path, cfg, quiet)
         on_done = function(result)
             BUSY[busy_key] = nil
             BUSY_SINCE[busy_key] = nil
+            if result and result.ok and (result.n or 0) == 0 then
+                LAST_ZERO[busy_key] = os.time()
+            else
+                LAST_ZERO[busy_key] = nil
+            end
             if result and result.ok then
                 ctx:reloadCurrent()
                 if (result.n or 0) == 0 then
@@ -239,13 +245,24 @@ function Jobs.run(ctx, kind, path, cfg, quiet)
     end
 end
 
+-- 上次是同一個檔案且沒有實際工作 → 短時間內改為靜默，避免彈窗重複
+local QUIET_SECONDS = 300
+
 function Jobs.start(ctx, kind, path, cfg)
     if ctx:alreadyTargetLang(kind, path, cfg) then
         notify(_("本書語言已與目標語言相同，毋須翻譯。"), 4)
         return
     end
-    -- 一律開進度視窗（可按「後台運行」或「取消」）；只有 Edge 才需要聯網
-    local function run() Jobs.run(ctx, kind, path, cfg, false) end
+    local key = Fs.key(path)
+    local quiet = false
+    local last = LAST_ZERO[key]
+    if last and (os.time() - last) < QUIET_SECONDS then
+        quiet = true
+        Dbg.write("recent run had no work, staying quiet: %s", key)
+    end
+
+    -- 一般情況開進度視窗（可按「後台運行」或「取消」）；只有 Edge 才需要聯網
+    local function run() Jobs.run(ctx, kind, path, cfg, quiet) end
     if ctx:needsOnline(kind, path, cfg) then
         Jobs.withNetwork(run)
     else
