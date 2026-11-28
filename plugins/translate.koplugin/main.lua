@@ -21,6 +21,14 @@ local Cache = require("s2t_cache")
 local Fs = require("s2t_fsutil")
 local Html = require("s2t_html")
 local Epub = require("s2t_epub")
+
+local function getArchiver()
+    return Epub.archiver()
+end
+
+local function isEpubPath(p)
+    return Epub.isEpub(p)
+end
 local Chapter = require("s2t_chapter")
 local Jobs = require("s2t_jobs")
 local Dbg = require("s2t_dbg")
