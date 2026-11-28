@@ -102,7 +102,6 @@ Config: `koreader/translate.cfg` (an old `s2t.cfg` is migrated on first load)
 auto = 1            # convert on book open / chapter switch
 lang = zh-Hant      # target language; empty = leave the text alone
 force_online = 0    # 1 = ignore the book's declared language, always use Edge
-confirm_online = 1  # 1 = show a progress dialog that can go to the background
 clean = 1           # strip inline styles so KOReader typography applies
 quotes = 1          # “” ↔ 「」, …… ↔ …, —— ↔ —
 halfwidth = 0       # ASCII , . ? ! → full-width, only beside CJK
@@ -119,7 +118,6 @@ bidir = 1           # keep one cached copy per language, instant switching
 ├ convert this book now
 ├ restore the original text
 ├ target language ▸        original / Traditional / Simplified / English / 日本語 / …
-├ show a progress dialog for Edge runs (background or cancel)
 ├ punctuation ▸            only shown for Chinese targets
 ├ clean source styles when translating (checkbox)
 ├ re-typeset this book only (no translation)
@@ -140,8 +138,8 @@ bidir = 1           # keep one cached copy per language, instant switching
   bare `zh` or a missing tag
 - **Offline vs online**: a Chinese book with a Chinese target stays offline;
   everything else goes through Edge
-- **Progress dialog**: Edge runs open a progress window with “run in background”
-  and “cancel”; disable the setting for a silent background run
+- **Progress dialog**: every Edge run opens a progress window with “run in background”
+  and “cancel”
 - **Batching and retries**: 40 segments / 4000 chars per request; a failed batch
   is retried in halves and a segment that still fails is skipped with its
   original text, so one bad paragraph never fails the whole book

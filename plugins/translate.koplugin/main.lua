@@ -19,7 +19,7 @@ local DICT = DataStorage:getDataDir() .. "/plugins/book.koplugin/features/ime/op
 
 local Trans = require("translate")
 
-local DEFAULTS = { s2t = 1, lang = "", force_online = 0, confirm_online = 1, clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
+local DEFAULTS = { s2t = 1, lang = "", force_online = 0, clean = 1, debug = 0, auto = 0, quotes = 1, halfwidth = 0, keep_orig = 1, bidir = 1 }
 
 -- 語言選單：值 → 顯示名
 local LANGS = {
@@ -106,8 +106,8 @@ function Qimao:writeCfg(cfg)
     if not f then return false end
     local lang = type(cfg.lang) == "string" and cfg.lang or ""
     f:write(string.format(
-        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nconfirm_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
-        cfg.auto or 0, cfg.s2t or 0, lang, cfg.force_online or 0, cfg.confirm_online or 0, cfg.clean or 0, cfg.quotes or 0,
+        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
+        cfg.auto or 0, cfg.s2t or 0, lang, cfg.force_online or 0, cfg.clean or 0, cfg.quotes or 0,
         cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
     f:close()
     return true
@@ -2037,35 +2037,6 @@ function Qimao:addToMainMenu(menu_items)
             end,
         },
         {
-            text = _("Edge 翻譯時顯示進度視窗（可轉背景或取消）"),
-            checked_func = function() return isOn("confirm_online") end,
-            callback = function()
-                setToggle("confirm_online",
-                    _("已開啟詢問。"),
-                    _("已關閉詢問，需要 Edge 時直接背景翻譯。"))
-            end,
-        },
-        {
-            _chinese_only = true,
-            text = _("標點設定"),
-            sub_item_table = {
-                {
-                    text = _("轉換標點（引號、省略號、破折號）"),
-                    checked_func = function() return isOn("quotes") end,
-                    callback = function()
-                        setToggle("quotes", _("已開啟標點轉換。"), _("已關閉標點轉換。"))
-                    end,
-                },
-                {
-                    text = _("半形標點轉全形（中文旁邊）"),
-                    checked_func = function() return isOn("halfwidth") end,
-                    callback = function()
-                        setToggle("halfwidth", _("已開啟半形轉全形。"), _("已關閉半形轉全形。"))
-                    end,
-                },
-            },
-        },
-        {
             text = _("翻譯時一併重新排版（清理源頭樣式）"),
             checked_func = function() return isOn("clean") end,
             callback = function()
@@ -2123,7 +2094,7 @@ function Qimao:addToMainMenu(menu_items)
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 翻譯時會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制用 Edge 翻譯」，然後按「轉換本書（立即）」。需要 Edge 翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,
                 })
             end,
@@ -2228,9 +2199,8 @@ end
 
 -- 手動轉換：需要 Edge 就先問
 function Qimao:startJob(kind, path, cfg)
-    -- confirm_online = 1：開進度視窗（可轉背景或取消）；0：直接背景跑
-    local quiet = tonumber(cfg.confirm_online) ~= 1
-    self:withNetwork(function() self:runMoonJob(kind, path, cfg, quiet) end)
+    -- 需要 Edge 時一律開進度視窗，可按「後台運行」或「取消」
+    self:withNetwork(function() self:runMoonJob(kind, path, cfg, false) end)
 end
 
 function Qimao:autoConvertDir(dir, cfg)
