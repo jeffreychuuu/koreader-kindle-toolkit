@@ -116,6 +116,7 @@ function Jobs.run(ctx, kind, path, cfg, quiet, only)
     local last_notice = 0
     local function notify_progress(count, total)
         if not quiet then return end
+        if kind == "dir" then return end  -- 章節書靜默處理，不彈提示
         local now = os.time()
         if now - last_notice < 3 then return end
         last_notice = now
@@ -254,16 +255,18 @@ function Jobs.start(ctx, kind, path, cfg, only)
         return
     end
     local key = Fs.key(path)
-    local quiet = false
+    local online = ctx:needsOnline(kind, path, cfg)
+    -- 章節書的離線簡繁一律靜默（只登記背景工作）；只有 Edge 才開進度視窗
+    local quiet = (kind == "dir" and not online)
     local last = LAST_ZERO[key]
-    if last and (os.time() - last) < QUIET_SECONDS then
+    if not quiet and last and (os.time() - last) < QUIET_SECONDS then
         quiet = true
         Dbg.write("recent run had no work, staying quiet: %s", key)
     end
 
-    -- 一般情況開進度視窗（可按「後台運行」或「取消」）；只有 Edge 才需要聯網
+    -- 只有 Edge 需要聯網；章節書離線已是靜默
     local function run() Jobs.run(ctx, kind, path, cfg, quiet, only) end
-    if ctx:needsOnline(kind, path, cfg) then
+    if online then
         Jobs.withNetwork(run)
     else
         run()
