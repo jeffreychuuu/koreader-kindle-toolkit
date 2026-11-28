@@ -1904,22 +1904,14 @@ function Qimao:addToMainMenu(menu_items)
                     {
                         text = _("原文（不轉換）"), radio = true,
                         checked_func = function() return self:targetLang() == "" end,
-                        callback = function()
-                            self:setLang("")
-                            UIManager:show(InfoMessage:new{ text = _("已設為原文。"), timeout = 2 })
-                        end,
+                        callback = function() self:setLang("") end,
                     },
                 }
                 for _i, item in ipairs(LANGS) do
                     items[#items + 1] = {
                         text = item.name, radio = true,
                         checked_func = function() return self:targetLang() == item.code end,
-                        callback = function()
-                            self:setLang(item.code)
-                            UIManager:show(InfoMessage:new{
-                                text = T(_("目標語言：%1"), item.name), timeout = 2,
-                            })
-                        end,
+                        callback = function() self:setLang(item.code) end,
                     }
                 end
                 return items
