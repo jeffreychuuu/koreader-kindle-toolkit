@@ -107,6 +107,7 @@ cp -R plugins/translate.koplugin /Volumes/Kindle/koreader/plugins/
 
 ```ini
 auto = 1            # 開書／切章時自動轉換
+engine = edge       # 線上翻譯引擎：edge | google
 lang = zh-Hant      # 目標語言；留空 = 原文
 force_online = 0    # 1 = 忽略書本標明的語言，一律用 Edge
 clean = 1           # 清除源頭 inline style，讓 KOReader 字體行距生效
@@ -140,7 +141,8 @@ bidir = 1           # 每種語言各留一份成品，切換語言即時套用
 ### 翻譯流程
 
 - **語言判斷**：先看書本 `dc:language`（`zh-Hant*`／`zh-TW` 判為繁體、`zh-CN`／`zh-Hans` 判為簡體）；只有淨 `zh` 或完全冇標明時，才抽樣內文判斷
-- **離線 vs 線上**：中文書配中文目標 → 離線；其餘一律 Edge
+- **離線 vs 線上**：中文書配中文目標 → 離線；其餘走線上引擎
+- **引擎與備援**：可選 Edge 或 Google（免費），主引擎失敗的段落會自動改用另一個；整批失敗的引擎會冷卻 10 分鐘避免重試白等
 - **進度視窗**：需要 Edge 時一律會開一個進度視窗，可按「後台運行」繼續閱讀，或「取消」中止
 - **批次與重試**：每批 40 段／4000 字；整批失敗會對半再試，最後只剩單段仍失敗就跳過該段並保留原文，不會令整本書失敗
 - **文字快取**：`book.tr-<lang>.jsonl` 逐段記錄已譯內容，斷線、取消或中途退出後再譯不會重做

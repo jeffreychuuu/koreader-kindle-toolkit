@@ -6,6 +6,7 @@ detection). No UI, no file-system layout knowledge.
 ]]--
 
 local Trans = require("translate_edge")
+local Engine = require("translate_engine")
 local Conv = require("translate_convert")
 
 local Html = {}
@@ -19,7 +20,7 @@ function Html.isChinese(html)
 end
 
 -- 翻譯一段 HTML，回傳 out, 段數, 失敗段數（0 表示全部成功）
-function Html.translate(html, target, cache_file)
+function Html.translate(html, target, cache_file, cfg)
     local texts = Trans.texts(html)
     if #texts == 0 then return html, 0, 0 end
 
@@ -34,7 +35,10 @@ function Html.translate(html, target, cache_file)
 
     local failed = 0
     if #missing > 0 then
-        local map, _err, failures = Trans.translateListSync(missing, target)
+        local map, _err, failures, info = Engine.translateListSync(missing, target, nil, cfg)
+        if info and info.fallback then
+            require("translate_dbg").write("engine fallback: %s", tostring(info.fallback))
+        end
         if map then
             Trans.cacheAppend(cache_file, map, missing)
             for k, v in pairs(map) do lookup[k] = v end

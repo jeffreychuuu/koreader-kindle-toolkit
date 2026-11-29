@@ -100,6 +100,7 @@ Config: `koreader/translate.cfg` (an old `s2t.cfg` is migrated on first load)
 
 ```ini
 auto = 1            # convert on book open / chapter switch
+engine = edge       # online engine: edge | google
 lang = zh-Hant      # target language; empty = leave the text alone
 force_online = 0    # 1 = ignore the book's declared language, always use Edge
 clean = 1           # strip inline styles so KOReader typography applies
@@ -118,6 +119,7 @@ bidir = 1           # keep one cached copy per language, instant switching
 ├ translation settings ▸
 │   ├ auto translate on open / chapter switch
 │   ├ target language ▸    original / Traditional / Simplified / English / 日本語 / …
+│   ├ engine: Edge ▸       Edge / Google (free)
 │   ├ force Edge translation (ignore the book's declared language)
 │   └ punctuation ▸        only shown for Chinese targets
 ├ re-typeset this book only (no translation)
@@ -138,7 +140,10 @@ bidir = 1           # keep one cached copy per language, instant switching
   Traditional, `zh-CN` / `zh-Hans` is Simplified); sampling is used only for a
   bare `zh` or a missing tag
 - **Offline vs online**: a Chinese book with a Chinese target stays offline;
-  everything else goes through Edge
+  everything else goes through the selected online engine
+- **Engine fallback**: Edge or Google (free) can be primary; segments the primary
+  fails are retried on the other engine, and an engine that fails outright is
+  skipped for 10 minutes
 - **Progress dialog**: every Edge run opens a progress window with “run in background”
   and “cancel”
 - **Batching and retries**: 40 segments / 4000 chars per request; a failed batch
