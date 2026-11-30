@@ -5,7 +5,7 @@
 給 Kindle + KOReader 用的一組工具：
 
 1. **KFX / AZW3 → EPUB 批量轉換**：用 Mac 的算力轉檔，Kindle 只負責提供書目與（必要時）金鑰。
-2. **KOReader 插件 `翻譯`**：在機上把網絡書（七貓、番茄、Legado 等）與本地 EPUB 轉成目標語言 —— 中文簡繁用內建詞表離線處理，其他語言用 Edge（免費）或 LLM 線上翻譯；另含標點、排版處理。書名與檔名永不改動。
+2. **KOReader 插件 `翻譯`**：在機上把網絡書（七貓、番茄、Legado 等）與本地 EPUB 轉成目標語言 —— 中文簡繁用內建詞表離線處理，其他語言用 Edge（免費）線上翻譯；另含標點、排版處理。書名與檔名永不改動。
 
 > 只適用於你**自己購買或合法擁有**的書。本專案不含任何 DRM 破解零件；遇到有 DRM 的書需要你自己的裝置金鑰，請自行確認當地法律。
 
@@ -108,13 +108,7 @@ cp -R plugins/translate.koplugin /Volumes/Kindle/koreader/plugins/
 ```ini
 auto = 1            # 開書／切章時自動轉換
 lang = zh-Hant      # 目標語言；留空 = 原文
-force_online = 0    # 1 = 忽略書本標明的語言，一律用線上引擎
-engine = edge       # edge | llm
-llm_endpoint =      # 例如 https://api.example.com/v1
-llm_key =           # API 密鑰（明文存於本檔）
-llm_model =         # 例如 gpt-4o-mini
-llm_temperature = 0.2
-llm_fallback_edge = 1   # LLM 失敗時改用 Edge
+force_online = 0    # 1 = 忽略書本標明的語言，一律用 Edge
 clean = 1           # 清除源頭 inline style，讓 KOReader 字體行距生效
 quotes = 1          # 引號、省略號、破折號（「」↔“”、…↔……、—↔——）
 halfwidth = 0       # 半形標點轉全形（只在中文字旁）
@@ -131,8 +125,6 @@ bidir = 1           # 每種語言各留一份成品，切換語言即時套用
 ├ 轉換本書（立即）
 ├ 還原本書原文
 ├ 目標語言：繁體中文 ▸     原文 / 繁體 / 简体 / English / 日本語 / 한국어 / …
-├ 翻譯引擎：Edge ▸           Edge（免費）/ LLM
-├ LLM 設定 ▸                 接口地址 / API 密鑰 / 模型 / 溫度 / LLM 失敗時改用 Edge
 ├ 重新排版本書（立即）       只清理樣式，不翻譯
 ├ 排版設定 ▸                翻譯時一併重新排版（清理源頭樣式）
 ├ 快取與備份 ▸
@@ -149,8 +141,7 @@ bidir = 1           # 每種語言各留一份成品，切換語言即時套用
 
 - **語言判斷**：先看書本 `dc:language`（`zh-Hant*`／`zh-TW` 判為繁體、`zh-CN`／`zh-Hans` 判為簡體）；只有淨 `zh` 或完全冇標明時，才抽樣內文判斷
 - **離線 vs 線上**：中文書配中文目標 → 離線；其餘走線上引擎
-- **線上翻譯**：預設用 Edge（免費）；可選 LLM（OpenAI 相容 `/chat/completions`）
-- **LLM 備援**：LLM 失敗的段落自動改交 Edge，整批失敗則冷卻 10 分鐘；Edge 失敗不會反向呼叫 LLM，避免無謂費用；可在選單關閉備援
+- **線上翻譯**：用 Edge（免費）；失敗的段落會保留原文並記錄，可清除該語言快取後重試
 - **進度視窗**：需要線上翻譯時一律會開一個進度視窗，可按「後台運行」繼續閱讀，或「取消」中止
 - **批次與重試**：每批 40 段／4000 字；整批失敗會對半再試，最後只剩單段仍失敗就跳過該段並保留原文，不會令整本書失敗
 - **文字快取**：`book.tr-<lang>.jsonl` 逐段記錄已譯內容，斷線、取消或中途退出後再譯不會重做
@@ -175,7 +166,7 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 - 120 MB 以上的 EPUB 會被拒絕（PW3 記憶體）
 - KOReader 的 `workers` 不存在時會退回同步模式（可能短暫卡頓）
 - 簡繁詞表是 OpenCC 子集，專名詞仍可能誤轉
-- **線上翻譯需要聯網**（Edge 或 LLM）；離線時只會做簡繁轉換
+- **Edge（免費）翻譯需要聯網**；離線時只會做簡繁轉換
 - Edge 是微軟的免費端點，沒有 SLA，偶爾會限速或拒絕個別段落；失敗的段落會保留原文並記錄，可用「清除 → 清除 <語言> 快取」重試
 - EPUB 的進度只顯示已處理數量（串流讀取，無法預先得知總數）
 - 翻譯完成前不要退出 KOReader，否則任務會中止（已譯內容仍在快取，重開可續）

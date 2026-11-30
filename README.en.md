@@ -5,7 +5,7 @@ English ｜ [繁體中文](README.md)
 Two tools for Kindle + KOReader:
 
 1. **KFX / AZW3 → EPUB batch conversion** — the Mac does the CPU work; the Kindle only supplies its catalog and, when needed, its keys.
-2. **KOReader plugin `翻譯` (translate)** — converts chapter-type sources (Qimao, Fanqie, Legado…) and local EPUBs into a target language: Simplified↔Traditional uses the bundled offline dictionary, other languages go through Edge (free) or an LLM. Includes punctuation and style cleanup. Book titles and filenames are never changed.
+2. **KOReader plugin `翻譯` (translate)** — converts chapter-type sources (Qimao, Fanqie, Legado…) and local EPUBs into a target language: Simplified↔Traditional uses the bundled offline dictionary, other languages go through Edge (free). Includes punctuation and style cleanup. Book titles and filenames are never changed.
 
 > Use this only with books you own. The project ships no DRM-cracking code; DRM-protected books need your own device keys and you are responsible for local law.
 
@@ -101,13 +101,7 @@ Config: `koreader/translate.cfg` (an old `s2t.cfg` is migrated on first load)
 ```ini
 auto = 1            # convert on book open / chapter switch
 lang = zh-Hant      # target language; empty = leave the text alone
-force_online = 0    # 1 = ignore the book's declared language, always use the online engine
-engine = edge       # edge | llm
-llm_endpoint =      # e.g. https://api.example.com/v1
-llm_key =           # API key (stored in plain text)
-llm_model =         # e.g. gpt-4o-mini
-llm_temperature = 0.2
-llm_fallback_edge = 1   # retry failed LLM segments on Edge
+force_online = 0    # 1 = ignore the book's declared language, always use Edge
 clean = 1           # strip inline styles so KOReader typography applies
 quotes = 1          # “” ↔ 「」, …… ↔ …, —— ↔ —
 halfwidth = 0       # ASCII , . ? ! → full-width, only beside CJK
@@ -124,8 +118,6 @@ bidir = 1           # keep one cached copy per language, instant switching
 ├ translation settings ▸
 │   ├ auto translate on open / chapter switch
 │   ├ target language ▸    original / Traditional / Simplified / English / 日本語 / …
-│   ├ engine ▸             Edge (free) / LLM
-│   ├ LLM settings ▸       endpoint / API key / model / temperature / fallback to Edge
 │   ├ force Edge translation (ignore the book's declared language)
 │   └ punctuation ▸        only shown for Chinese targets
 ├ re-typeset this book only (no translation)
@@ -146,10 +138,8 @@ bidir = 1           # keep one cached copy per language, instant switching
   Traditional, `zh-CN` / `zh-Hans` is Simplified); sampling is used only for a
   bare `zh` or a missing tag
 - **Offline vs online**: a Chinese book with a Chinese target stays offline;
-  everything else goes through Edge (free) or an LLM
-- **LLM fallback**: segments the LLM fails are retried on Edge, and an LLM that
-  fails outright is skipped for 10 minutes. Edge failures never call the LLM,
-  so a network hiccup cannot spend API credit; the fallback can be turned off
+  everything else goes through Edge (free); failed segments keep the original
+  text and can be retried after clearing that language's cache
 - **Progress dialog**: every online run opens a progress window with “run in background”
   and “cancel”
 - **Batching and retries**: 40 segments / 4000 chars per request; a failed batch
@@ -169,7 +159,7 @@ bidir = 1           # keep one cached copy per language, instant switching
 - EPUBs over 120 MB are refused (PW3 memory)
 - Falls back to synchronous mode if moon's `workers` are unavailable (may briefly stall)
 - The dictionary is an OpenCC subset; proper nouns can still be mis-converted
-- **Online translation needs a network connection** (Edge or LLM); offline runs only do script conversion
+- **Edge (free) translation needs a network connection**; offline runs only do script conversion
 - Edge is a free Microsoft endpoint with no SLA: it can rate-limit or reject individual
   segments. Rejected segments keep their original text and are logged; retry via
   clear → clear <language> cache
