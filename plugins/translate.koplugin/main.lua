@@ -745,15 +745,12 @@ function Qimao:checkDevUpdates(cfg)
             return
         end
         if installed == head.sha then
-            info(T(_("已是最新測試版（%1@%2）。"), branch, head.short))
+            info(_("已是最新測試版。"))
             return
         end
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-            text = T(_("最新測試版：%1@%2\n%3\n\n目前安裝：%4\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak；若載入失敗，可用檔案管理員改名還原。\n\n要更新嗎？"),
-                branch, head.short,
-                head.message ~= "" and head.message or _("(無 commit 訊息)"),
-                installed_label),
+            text = _("注意：測試更新會安裝 main 分支最新 commit。開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak；若載入失敗，可用檔案管理員改名還原。\n\n要更新嗎？"),
             ok_text = _("更新"),
             cancel_text = _("取消"),
             ok_callback = function()
