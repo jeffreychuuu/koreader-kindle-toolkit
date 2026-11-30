@@ -294,13 +294,28 @@ function Menu.build(self, menu_items)
         {
             text_func = function()
                 local Update = require("translate_update")
-                return T(_("檢查更新（目前 %1）"), Update.currentVersion() or "?")
+                return T(_("檢查更新（正式 %1）"), Update.currentVersion() or "?")
             end,
             callback = function() self:checkUpdates() end,
         },
         {
             text = _("進階選項"),
-            callback = function() self:checkDevUpdates(self:readCfg()) end,
+            sub_item_table = {
+                {
+                    text_func = function()
+                        local Update = require("translate_update")
+                        local sha = tostring(self:readCfg().dev_commit or "")
+                        return T(_("測試更新（Dev %1@%2）"), Update.DEV_BRANCH,
+                            sha ~= "" and sha:sub(1, 7) or _("未裝"))
+                    end,
+                    callback = function() self:checkDevUpdates(self:readCfg()) end,
+                },
+                {
+                    text = _("測試更新會安裝 main 最新 commit；可能有 bug，甚至令插件無法載入。"),
+                    enabled_func = function() return false end,
+                    callback = function() end,
+                },
+            },
         },
 {
             text = _("說明"),
