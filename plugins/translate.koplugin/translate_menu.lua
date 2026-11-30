@@ -297,7 +297,13 @@ function Menu.build(self, menu_items)
                 local ref = Update.installedRef()
                 if not ref then
                     local sha = tostring(self:readCfg().dev_commit or "")
-                    ref = sha ~= "" and (Update.DEV_BRANCH .. "@" .. sha:sub(1, 7)) or _("未知版本")
+                    if sha ~= "" then
+                        ref = Update.DEV_BRANCH .. "@" .. sha:sub(1, 7)
+                    else
+                        -- 舊安裝未有 commit.txt：用版本做標示，避免「未知版本」
+                        local version = Update.currentVersion()
+                        ref = version and ("v" .. version) or _("未安裝")
+                    end
                 end
                 return T(_("檢查更新（%1）"), ref)
             end,
