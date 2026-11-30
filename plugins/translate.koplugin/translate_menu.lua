@@ -294,7 +294,7 @@ function Menu.build(self, menu_items)
         {
             text_func = function()
                 local Update = require("translate_update")
-                return T(_("檢查更新（正式 %1）"), Update.currentVersion() or "?")
+                return T(_("檢查更新（目前 %1）"), Update.currentVersion() or "?")
             end,
             callback = function() self:checkUpdates() end,
         },
