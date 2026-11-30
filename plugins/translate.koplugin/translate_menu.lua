@@ -20,8 +20,10 @@ local Menu = {}
 
 -- 連撳「說明」解鎖開發模式
 local INFO_TAPS_TO_UNLOCK = 7
-local INFO_TAP_WINDOW = 3
-local info_taps, info_tap_at = 0, 0
+local INFO_TAP_WINDOW = 4
+local info_taps, info_tap_at, info_generation = 0, 0, 0
+
+local INFO_TEXT = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge（免費）線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。")
 
 local function toggleDevMode(self)
     local cfg = self:readCfg()
@@ -320,20 +322,27 @@ function Menu.build(self, menu_items)
         },
 {
             text = _("說明"),
+            keep_menu_open = true,
             callback = function()
                 local now = os.time()
                 if now - info_tap_at > INFO_TAP_WINDOW then info_taps = 0 end
                 info_tap_at = now
                 info_taps = info_taps + 1
+                info_generation = info_generation + 1
+                local generation = info_generation
+
                 if info_taps >= INFO_TAPS_TO_UNLOCK then
                     info_taps = 0
                     toggleDevMode(self)
                     return
                 end
-                UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge（免費）線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
-                    timeout = 8,
-                })
+
+                -- 連撳期間唔彈提示，否則提示會蓋住選單、數唔到第 7 下
+                UIManager:scheduleIn(1.2, function()
+                    if generation ~= info_generation then return end
+                    info_taps = 0
+                    UIManager:show(InfoMessage:new{ text = INFO_TEXT, timeout = 8 })
+                end)
             end,
         },
     }
