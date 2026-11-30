@@ -7,6 +7,7 @@ here takes it as `self`; nothing else in this module holds state.
 
 local UIManager = require("ui/uimanager")
 local InfoMessage = require("ui/widget/infomessage")
+local Notification = require("ui/widget/notification")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
@@ -238,12 +239,21 @@ function Menu.build(self, menu_items)
                         cfg.clean = tonumber(cfg.clean) == 1 and 0 or 1
                         self:writeCfg(cfg)
                         Menu._dev_taps = (Menu._dev_taps or 0) + 1
+                        local dbg = require("translate_dbg")
+                        dbg.write("dev toggle %d/3", Menu._dev_taps)
+                        if Menu._dev_taps < 3 then
+                            UIManager:show(Notification:new{
+                                text = T(_("開發模式 %1/3"), Menu._dev_taps),
+                                timeout = 2,
+                            })
+                        end
                         if Menu._dev_taps >= 3 then
                             local c = self:readCfg()
                             c.dev_mode = tonumber(c.dev_mode) == 1 and 0 or 1
                             c.clean = Menu._dev_clean
                             self:writeCfg(c)
                             Menu._dev_taps, Menu._dev_tap_start, Menu._dev_clean = 0, nil, nil
+                            dbg.write("dev mode now %s", tostring(c.dev_mode))
                             UIManager:show(InfoMessage:new{
                                 text = c.dev_mode == 1
                                     and _("已開啟開發模式：檢查更新會改用 main 最新 commit。")
