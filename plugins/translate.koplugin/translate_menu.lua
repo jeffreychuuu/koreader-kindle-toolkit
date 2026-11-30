@@ -315,6 +315,43 @@ function Menu.build(self, menu_items)
             },
         },
         {
+            -- 隱藏解鎖：第一下起 60 秒內連續開關 5 次
+            text_func = function()
+                local on = tonumber(self:readCfg().dev_mode) == 1
+                return on and _("開發模式（開）") or _("進階選項")
+            end,
+            checked_func = function()
+                if tonumber(self:readCfg().dev_mode) == 1 then return true end
+                return Menu._dev_decoy == true
+            end,
+            callback = function()
+                local cfg = self:readCfg()
+                if tonumber(cfg.dev_mode) == 1 then
+                    cfg.dev_mode = 0
+                    self:writeCfg(cfg)
+                    Menu._dev_taps, Menu._dev_decoy, Menu._dev_tap_start = 0, false, nil
+                    UIManager:show(InfoMessage:new{ text = _("已關閉開發模式。"), timeout = 4 })
+                    return
+                end
+                local now = os.time()
+                if (Menu._dev_taps or 0) == 0 or not Menu._dev_tap_start
+                    or now - Menu._dev_tap_start > 60 then
+                    Menu._dev_taps, Menu._dev_decoy, Menu._dev_tap_start = 0, false, now
+                end
+                Menu._dev_decoy = not Menu._dev_decoy
+                Menu._dev_taps = (Menu._dev_taps or 0) + 1
+                if Menu._dev_taps >= 5 then
+                    cfg.dev_mode = 1
+                    self:writeCfg(cfg)
+                    Menu._dev_taps, Menu._dev_decoy, Menu._dev_tap_start = 0, false, nil
+                    UIManager:show(InfoMessage:new{
+                        text = _("已開啟開發模式：檢查更新會改用 main 最新 commit。"),
+                        timeout = 4,
+                    })
+                end
+            end,
+        },
+        {
             text_func = function()
                 local Update = require("translate_update")
                 local cfg = self:readCfg()
