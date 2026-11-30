@@ -186,6 +186,13 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 - 更新完成需**完全重啟 KOReader**，外掛無法安全熱替換
 - `translate.cfg` 在 `koreader/`、書本快取在 `.moon/`，均不會被更新覆蓋
 
+### 開發模式
+
+- 翻譯 ▸ **說明**：3 秒內連撳 **7 次**切換開發模式（再撳 7 次關閉）
+- 開發模式只影響「檢查更新」：改為比對 `main` 分支最新 commit，不需開 release
+- 選單顯示 `檢查更新（Dev main@a1b2c3d）`；更新後把 commit 記入 `translate.cfg` 的 `dev_commit`
+- 關閉開發模式即回復正式 release channel
+
 ### 發佈新版本
 
 1. 改 `plugins/translate.koplugin/_meta.lua` 的 `version`

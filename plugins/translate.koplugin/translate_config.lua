@@ -59,9 +59,10 @@ function C.write(cfg)
     if not f then return false end
     local lang = type(cfg.lang) == "string" and cfg.lang or ""
     f:write(string.format(
-        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
+        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\ndev_mode = %d\ndev_commit = %s\n",
         cfg.auto or 0, cfg.s2t or 0, lang, cfg.force_online or 0, cfg.clean or 0, cfg.quotes or 0,
-        cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
+        cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0,
+        tonumber(cfg.dev_mode or 0) or 0, tostring(cfg.dev_commit or "")))
     f:close()
     return true
 end

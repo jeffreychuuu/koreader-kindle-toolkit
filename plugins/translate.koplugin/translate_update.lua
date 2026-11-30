@@ -58,6 +58,7 @@ U.REPO = "jeffreychuuu/koreader-kindle-toolkit"
 U.PLUGIN = "plugins/translate.koplugin"
 U.API_LATEST = "https://api.github.com/repos/" .. U.REPO .. "/releases/latest"
 U.TIMEOUT = 30
+U.DEV_BRANCH = "main"
 
 -- ── version ─────────────────────────────────────────────
 
@@ -205,6 +206,34 @@ function U.files(tag)
     local files = U.parseTree(body)
     if not files then return nil, "release 內找不到插件檔案" end
     return files
+end
+
+-- 開發版：分支最新 commit（唔需要 release / bump version）
+function U.commitUrl(branch)
+    return "https://api.github.com/repos/" .. U.REPO .. "/commits/" .. tostring(branch or U.DEV_BRANCH)
+end
+
+function U.parseCommit(body)
+    local payload = U._json(body)
+    if type(payload) ~= "table" then return nil end
+    local sha = payload.sha
+    if type(sha) ~= "string" or #sha < 7 then return nil end
+    local message = ""
+    if type(payload.commit) == "table" and type(payload.commit.message) == "string" then
+        message = payload.commit.message:match("^[^\n]*") or ""
+    elseif type(payload.message) == "string" then
+        message = payload.message:match("^[^\n]*") or ""
+    end
+    return { sha = sha, short = sha:sub(1, 7), message = message }
+end
+
+-- 回傳 {sha, short, message}, err
+function U.devHead(branch)
+    local body, err = U._get(U.commitUrl(branch))
+    if not body then return nil, err or "network error" end
+    local head = U.parseCommit(body)
+    if not head then return nil, "無法解析 commit" end
+    return head
 end
 
 -- ── install ─────────────────────────────────────────────

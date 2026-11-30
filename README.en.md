@@ -183,6 +183,16 @@ MIT for the code. `translate.koplugin` depends on moon/月读 (GPL-3.0) for its 
 - Restart KOReader after updating; plugins cannot be hot-swapped safely
 - `translate.cfg` and book caches live outside the plugin directory and are kept
 
+### Developer mode
+
+- Translate ▸ **Info**: tap **7 times** within 3 seconds to toggle developer mode
+  (tap 7 times again to turn it off)
+- In developer mode, “Check for updates” compares against the latest commit on
+  `main` instead of a release, so no release is needed for a build
+- The menu shows `Check for updates (Dev main@a1b2c3d)`; the applied SHA is
+  stored as `dev_commit` in `translate.cfg`
+- Turning developer mode off returns to the stable release channel
+
 ### Publishing a release
 
 1. Bump `version` in `plugins/translate.koplugin/_meta.lua`

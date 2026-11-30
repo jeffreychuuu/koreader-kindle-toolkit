@@ -667,6 +667,10 @@ end
 function Qimao:checkUpdates()
     local Update = require("translate_update")
     local Jobs = require("translate_jobs")
+    local cfg = self:readCfg()
+    if tonumber(cfg.dev_mode) == 1 then
+        return self:checkDevUpdates(cfg)
+    end
     local current = Update.currentVersion() or "?"
     if not Jobs.networkConnected() then
         UIManager:show(InfoMessage:new{ text = _("沒有網絡，無法檢查更新。"), timeout = 3 })
@@ -713,13 +717,70 @@ function Qimao:checkUpdates()
     end
 end
 
-function Qimao:installUpdate(tag)
+-- 開發模式：比對 main 分支最新 commit SHA
+function Qimao:checkDevUpdates(cfg)
     local Update = require("translate_update")
+    local Jobs = require("translate_jobs")
+    if not Jobs.networkConnected() then
+        UIManager:show(InfoMessage:new{ text = _("沒有網絡，無法檢查更新。"), timeout = 3 })
+        return
+    end
+    local function info(text)
+        UIManager:show(InfoMessage:new{ text = text, timeout = 5 })
+    end
+    local branch = Update.DEV_BRANCH
+    local function afterCheck(res)
+        local head = res and res.head
+        if not head then
+            info(T(_("檢查更新失敗：%1"), tostring(res and res.err or "?")))
+            return
+        end
+        if tostring(cfg.dev_commit or "") == head.sha then
+            info(T(_("已是最新開發版（%1@%2）。"), branch, head.short))
+            return
+        end
+        local ConfirmBox = require("ui/widget/confirmbox")
+        UIManager:show(ConfirmBox:new{
+            text = T(_("更新到開發版 %1@%2？\n%3\n\n此版本可能不穩定，更新後需重啟 KOReader。"),
+                branch, head.short, head.message ~= "" and head.message or _("(無 commit 訊息)")),
+            ok_text = _("更新"),
+            cancel_text = _("取消"),
+            ok_callback = function()
+                self:installUpdate(head.sha, branch .. "@" .. head.short, function()
+                    local c = self:readCfg()
+                    c.dev_commit = head.sha
+                    self:writeCfg(c)
+                end)
+            end,
+        })
+    end
+    local okJ, Job = pcall(require, "workers.job")
+    if okJ and type(Job) == "table" then
+        Job.run(function()
+            local head, err = Update.devHead(branch)
+            return { head = head, err = err }
+        end, {
+            name = "translate.update.devcheck",
+            kind = "heavy",
+            on_done = afterCheck,
+            on_failed = function(err) afterCheck({ err = err }) end,
+        })
+    else
+        local head, err = Update.devHead(branch)
+        afterCheck({ head = head, err = err })
+    end
+end
+
+-- ref 可以係 release tag（v0.3.4）或者 commit SHA（開發版）
+function Qimao:installUpdate(ref, label, after)
+    local Update = require("translate_update")
+    label = label or ref
     UIManager:show(Notification:new{ text = _("正在下載更新…"), timeout = 3 })
     local function finish(ok, err)
         if ok then
+            if after then pcall(after) end
             UIManager:show(InfoMessage:new{
-                text = T(_("已更新到 %1，請完全重啟 KOReader。"), tag),
+                text = T(_("已更新到 %1，請完全重啟 KOReader。"), label),
                 timeout = 8,
             })
         else
@@ -730,9 +791,9 @@ function Qimao:installUpdate(tag)
         end
     end
     local function run()
-        local files, err = Update.files(tag)
+        local files, err = Update.files(ref)
         if not files then return { err = err } end
-        local ok, ierr = Update.install(tag, files, Update.pluginDir())
+        local ok, ierr = Update.install(ref, files, Update.pluginDir())
         if not ok then return { err = ierr } end
         return { ok = true }
     end

@@ -18,6 +18,23 @@ local LANG_NAME = Cfg.LANG_NAME
 
 local Menu = {}
 
+-- 連撳「說明」解鎖開發模式
+local INFO_TAPS_TO_UNLOCK = 7
+local INFO_TAP_WINDOW = 3
+local info_taps, info_tap_at = 0, 0
+
+local function toggleDevMode(self)
+    local cfg = self:readCfg()
+    cfg.dev_mode = tonumber(cfg.dev_mode) == 1 and 0 or 1
+    self:writeCfg(cfg)
+    UIManager:show(InfoMessage:new{
+        text = cfg.dev_mode == 1
+            and _("已開啟開發模式：檢查更新會改用 main 最新 commit。")
+            or _("已關閉開發模式。"),
+        timeout = 4,
+    })
+end
+
 function Menu.build(self, menu_items)
     local function setToggle(key, on_text, off_text)
         local c = self:readCfg()
@@ -291,6 +308,12 @@ function Menu.build(self, menu_items)
         {
             text_func = function()
                 local Update = require("translate_update")
+                local cfg = self:readCfg()
+                if tonumber(cfg.dev_mode) == 1 then
+                    local sha = tostring(cfg.dev_commit or "")
+                    return T(_("檢查更新（Dev %1@%2）"), Update.DEV_BRANCH,
+                        sha ~= "" and sha:sub(1, 7) or _("未裝"))
+                end
                 return T(_("檢查更新（目前 %1）"), Update.currentVersion() or "?")
             end,
             callback = function() self:checkUpdates() end,
@@ -298,6 +321,15 @@ function Menu.build(self, menu_items)
 {
             text = _("說明"),
             callback = function()
+                local now = os.time()
+                if now - info_tap_at > INFO_TAP_WINDOW then info_taps = 0 end
+                info_tap_at = now
+                info_taps = info_taps + 1
+                if info_taps >= INFO_TAPS_TO_UNLOCK then
+                    info_taps = 0
+                    toggleDevMode(self)
+                    return
+                end
                 UIManager:show(InfoMessage:new{
                     text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge（免費）線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,

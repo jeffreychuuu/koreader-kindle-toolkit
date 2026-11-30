@@ -55,6 +55,25 @@ eq(U.treeUrl("v0.4.2"),
     "https://api.github.com/repos/" .. U.REPO .. "/git/trees/v0.4.2?recursive=1",
     "tree url")
 
+-- dev channel (commit SHA)
+eq(U.commitUrl("main"),
+    "https://api.github.com/repos/" .. U.REPO .. "/commits/main",
+    "commit url")
+local head = U.parseCommit('{sha="abcdef1234567890", commit={message="fix stuff"}}')
+eq(head and head.short, "abcdef1", "short sha")
+eq(head and head.message, "fix stuff", "first line of commit message")
+eq(U.parseCommit('{sha="abc"}'), nil, "short sha rejected")
+eq(U.parseCommit("{}"), nil, "missing sha rejected")
+U.setGet(function(url)
+    if url:find("/commits/main", 1, true) then
+        return '{sha="1234567890abcdef", commit={message="dev build"}}'
+    end
+end)
+local devHead, devErr = U.devHead("main")
+eq(devHead and devHead.sha, "1234567890abcdef", "devHead returns sha")
+eq(devHead and devHead.message, "dev build", "devHead returns message")
+eq(devErr, nil, "devHead has no error")
+
 -- install: success replaces plugin and removes backup
 local base = os.tmpname()
 os.remove(base)
