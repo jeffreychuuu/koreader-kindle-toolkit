@@ -145,39 +145,6 @@ function Menu.build(self, menu_items)
                 end,
             },
             {
-                text_func = function()
-                    local names = { edge = _("Edge（免費）"), google = _("Google（免費）") }
-                    local cur = self:readCfg().engine or "edge"
-                    return T(_("翻譯引擎：%1"), names[cur] or cur)
-                end,
-                sub_item_table_func = function()
-                    local CFG = require("translate_config")
-                    local items = {}
-                    for _i, item in ipairs({
-                        { code = "edge", name = _("Edge（免費）") },
-                        { code = "google", name = _("Google（免費）") },
-                    }) do
-                        items[#items + 1] = {
-                            text = item.name, radio = true,
-                            checked_func = function()
-                                return (self:readCfg().engine or "edge") == item.code
-                            end,
-                            callback = function()
-                                local c = self:readCfg()
-                                c.engine = item.code
-                                self:writeCfg(c)
-                            end,
-                        }
-                    end
-                    items[#items + 1] = {
-                        text = _("說明：主引擎失敗時會自動改用另一個"),
-                        enabled_func = function() return false end,
-                        callback = function() end,
-                    }
-                    return items
-                end,
-            },
-            {
                 text = _("強制線上翻譯（忽略書本標明的語言）"),
                 checked_func = function() return isOn("force_online") end,
                 callback = function()
@@ -290,7 +257,7 @@ function Menu.build(self, menu_items)
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用線上翻譯（Edge／Google，兩者免費），需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge（免費）線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,
                 })
             end,

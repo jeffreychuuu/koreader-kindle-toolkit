@@ -257,7 +257,7 @@ function Qimao:htmlIsChinese(html)
 end
 
 -- 同步翻譯一段 HTML：快取命中時不呼叫 API
-function Qimao:translateHtmlSync(html, target, cache_file, cfg)
+function Qimao:translateHtmlSync(html, target, cache_file)
     local out, n, failed = Html.translate(html, target, cache_file, cfg)
     if not out then return nil, 0, failed end
     return out, n, failed
@@ -523,7 +523,7 @@ function Qimao:convertDirBlocking(dir, cfg, progress, only)
                 if online then
                     if clean == 1 then html = Conv.clean(html) end
                     local out_html, _n, err = self:translateHtmlSync(
-                        html, target, dir .. "/tr-" .. target .. ".jsonl", cfg)
+                        html, target, dir .. "/tr-" .. target .. ".jsonl")
                     if not out_html then
                         logger.warn("translate: translate chapter failed", files[i], tostring(err))
                     else
@@ -835,7 +835,7 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                         if low:match("%.x?html$") then
                             if clean == 1 then data = Conv.clean(data) end
                             local out, _n, failed = self:translateHtmlSync(
-                                data, target, self:trCacheFile(P.dir, target), cfg)
+                                data, target, self:trCacheFile(P.dir, target))
                             if not out then
                                 rd:close(); wr:close(); os.remove(tmp)
                                 return nil, "translate failed"

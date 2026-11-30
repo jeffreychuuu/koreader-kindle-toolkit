@@ -21,6 +21,12 @@ mkdir -p "$DST"
 # 刪除舊前綴殘留（s2t_* 是改名前的模組）
 rm -f "$DST"/s2t_*.lua
 
+# 刪除本機已移除的模組，否則舊檔會一直留在機上
+for f in "$DST"/translate_*.lua; do
+    [ -e "$f" ] || continue
+    [ -f "$SRC/$(basename "$f")" ] || rm -f "$f"
+done
+
 cp "$SRC"/*.lua "$DST"/
 find "$DST" -name '._*' -delete
 sync
