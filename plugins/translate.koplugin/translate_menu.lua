@@ -20,30 +20,6 @@ local Menu = {}
 
 local INFO_TEXT = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge（免費）線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。")
 
--- 長按「說明」切換開發模式（選單長按預設保持開啟）
-local function confirmToggleDevMode(self)
-    local on = tonumber(self:readCfg().dev_mode) == 1
-    local ConfirmBox = require("ui/widget/confirmbox")
-    UIManager:show(ConfirmBox:new{
-        text = on
-            and _("關閉開發模式？檢查更新會回復正式 release channel。")
-            or _("開啟開發模式？檢查更新會改用 main 分支最新 commit。"),
-        ok_text = on and _("關閉") or _("開啟"),
-        cancel_text = _("取消"),
-        ok_callback = function()
-            local cfg = self:readCfg()
-            cfg.dev_mode = on and 0 or 1
-            self:writeCfg(cfg)
-            UIManager:show(InfoMessage:new{
-                text = cfg.dev_mode == 1
-                    and _("已開啟開發模式：檢查更新會改用 main 最新 commit。")
-                    or _("已關閉開發模式。"),
-                timeout = 4,
-            })
-        end,
-    })
-end
-
 function Menu.build(self, menu_items)
     local function setToggle(key, on_text, off_text)
         local c = self:readCfg()
@@ -250,7 +226,31 @@ function Menu.build(self, menu_items)
                     text = _("翻譯時一併重新排版（清理源頭樣式）"),
                     checked_func = function() return isOn("clean") end,
                     callback = function()
-                        setToggle("clean", _("翻譯時會一併重新排版。"), _("翻譯時保留原書樣式。"))
+                        local now = os.time()
+                        if (Menu._dev_taps or 0) == 0 or not Menu._dev_tap_start
+                            or now - Menu._dev_tap_start > 60 then
+                            -- 由第一下起 60 秒內開關 3 次
+                            Menu._dev_taps = 0
+                            Menu._dev_tap_start = now
+                            Menu._dev_clean = tonumber(self:readCfg().clean) or 0
+                        end
+                        local cfg = self:readCfg()
+                        cfg.clean = tonumber(cfg.clean) == 1 and 0 or 1
+                        self:writeCfg(cfg)
+                        Menu._dev_taps = (Menu._dev_taps or 0) + 1
+                        if Menu._dev_taps >= 3 then
+                            local c = self:readCfg()
+                            c.dev_mode = tonumber(c.dev_mode) == 1 and 0 or 1
+                            c.clean = Menu._dev_clean
+                            self:writeCfg(c)
+                            Menu._dev_taps, Menu._dev_tap_start, Menu._dev_clean = 0, nil, nil
+                            UIManager:show(InfoMessage:new{
+                                text = c.dev_mode == 1
+                                    and _("已開啟開發模式：檢查更新會改用 main 最新 commit。")
+                                    or _("已關閉開發模式。"),
+                                timeout = 4,
+                            })
+                        end
                     end,
                 },
             },
@@ -315,43 +315,6 @@ function Menu.build(self, menu_items)
             },
         },
         {
-            -- 隱藏解鎖：第一下起 60 秒內連續開關 5 次
-            text_func = function()
-                local on = tonumber(self:readCfg().dev_mode) == 1
-                return on and _("開發模式（開）") or _("進階選項")
-            end,
-            checked_func = function()
-                if tonumber(self:readCfg().dev_mode) == 1 then return true end
-                return Menu._dev_decoy == true
-            end,
-            callback = function()
-                local cfg = self:readCfg()
-                if tonumber(cfg.dev_mode) == 1 then
-                    cfg.dev_mode = 0
-                    self:writeCfg(cfg)
-                    Menu._dev_taps, Menu._dev_decoy, Menu._dev_tap_start = 0, false, nil
-                    UIManager:show(InfoMessage:new{ text = _("已關閉開發模式。"), timeout = 4 })
-                    return
-                end
-                local now = os.time()
-                if (Menu._dev_taps or 0) == 0 or not Menu._dev_tap_start
-                    or now - Menu._dev_tap_start > 60 then
-                    Menu._dev_taps, Menu._dev_decoy, Menu._dev_tap_start = 0, false, now
-                end
-                Menu._dev_decoy = not Menu._dev_decoy
-                Menu._dev_taps = (Menu._dev_taps or 0) + 1
-                if Menu._dev_taps >= 5 then
-                    cfg.dev_mode = 1
-                    self:writeCfg(cfg)
-                    Menu._dev_taps, Menu._dev_decoy, Menu._dev_tap_start = 0, false, nil
-                    UIManager:show(InfoMessage:new{
-                        text = _("已開啟開發模式：檢查更新會改用 main 最新 commit。"),
-                        timeout = 4,
-                    })
-                end
-            end,
-        },
-        {
             text_func = function()
                 local Update = require("translate_update")
                 local cfg = self:readCfg()
@@ -369,7 +332,6 @@ function Menu.build(self, menu_items)
             callback = function()
                 UIManager:show(InfoMessage:new{ text = INFO_TEXT, timeout = 8 })
             end,
-            hold_callback = function() confirmToggleDevMode(self) end,
         },
     }
 
