@@ -227,40 +227,7 @@ function Menu.build(self, menu_items)
                     text = _("翻譯時一併重新排版（清理源頭樣式）"),
                     checked_func = function() return isOn("clean") end,
                     callback = function()
-                        local now = os.time()
-                        if (Menu._dev_taps or 0) == 0 or not Menu._dev_tap_start
-                            or now - Menu._dev_tap_start > 60 then
-                            -- 由第一下起 60 秒內開關 4 次
-                            Menu._dev_taps = 0
-                            Menu._dev_tap_start = now
-                            Menu._dev_clean = tonumber(self:readCfg().clean) or 0
-                        end
-                        local cfg = self:readCfg()
-                        cfg.clean = tonumber(cfg.clean) == 1 and 0 or 1
-                        self:writeCfg(cfg)
-                        Menu._dev_taps = (Menu._dev_taps or 0) + 1
-                        local dbg = require("translate_dbg")
-                        dbg.write("dev toggle %d/4", Menu._dev_taps)
-                        if Menu._dev_taps < 4 then
-                            UIManager:show(Notification:new{
-                                text = T(_("開發模式 %1/4"), Menu._dev_taps),
-                                timeout = 2,
-                            })
-                        end
-                        if Menu._dev_taps >= 4 then
-                            local c = self:readCfg()
-                            c.dev_mode = tonumber(c.dev_mode) == 1 and 0 or 1
-                            c.clean = Menu._dev_clean
-                            self:writeCfg(c)
-                            Menu._dev_taps, Menu._dev_tap_start, Menu._dev_clean = 0, nil, nil
-                            dbg.write("dev mode now %s", tostring(c.dev_mode))
-                            UIManager:show(InfoMessage:new{
-                                text = c.dev_mode == 1
-                                    and _("已開啟開發模式：檢查更新會改用 main 最新 commit。")
-                                    or _("已關閉開發模式。"),
-                                timeout = 4,
-                            })
-                        end
+                        setToggle("clean", _("翻譯時會一併重新排版。"), _("翻譯時保留原書樣式。"))
                     end,
                 },
             },
@@ -331,6 +298,25 @@ function Menu.build(self, menu_items)
             end,
             callback = function() self:checkUpdates() end,
         },
+        {
+            text = _("進階選項"),
+            sub_item_table = {
+                {
+                    text_func = function()
+                        local Update = require("translate_update")
+                        local sha = tostring(self:readCfg().dev_commit or "")
+                        return T(_("測試更新（Dev %1@%2）"), Update.DEV_BRANCH,
+                            sha ~= "" and sha:sub(1, 7) or _("未裝"))
+                    end,
+                    callback = function() self:checkDevUpdates(self:readCfg()) end,
+                },
+                {
+                    text = _("開發版直接由 main 最新 commit 安裝；可能有 bug，甚至令插件無法載入。更新會保留上一版為 translate.koplugin.bak。"),
+                    enabled_func = function() return false end,
+                    callback = function() end,
+                },
+            },
+        },
 {
             text = _("說明"),
             callback = function()
@@ -349,18 +335,6 @@ function Menu.build(self, menu_items)
                 if item ~= restore_item or self:hasOrigBackup() then
                     items[#items + 1] = item
                 end
-            end
-            -- 開發模式：額外多一個 Dev 更新項目，正式項目保持不變
-            if tonumber(self:readCfg().dev_mode) == 1 then
-                local Update = require("translate_update")
-                items[#items + 1] = {
-                    text_func = function()
-                        local sha = tostring(self:readCfg().dev_commit or "")
-                        return T(_("檢查更新（Dev %1@%2）"), Update.DEV_BRANCH,
-                            sha ~= "" and sha:sub(1, 7) or _("未裝"))
-                    end,
-                    callback = function() self:checkDevUpdates(self:readCfg()) end,
-                }
             end
             return items
         end,

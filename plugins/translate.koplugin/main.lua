@@ -737,9 +737,9 @@ function Qimao:checkDevUpdates(cfg)
         end
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-            text = T(_("更新到開發版 %1@%2？\n%3\n\n此版本可能不穩定，更新後需重啟 KOReader。"),
+            text = T(_("測試更新會安裝 %1@%2。\n\n%3\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak；若載入失敗，可用檔案管理員改名還原。\n\n確定要更新嗎？"),
                 branch, head.short, head.message ~= "" and head.message or _("(無 commit 訊息)")),
-            ok_text = _("更新"),
+            ok_text = _("仍然更新"),
             cancel_text = _("取消"),
             ok_callback = function()
                 self:installUpdate(head.sha, branch .. "@" .. head.short, function()
