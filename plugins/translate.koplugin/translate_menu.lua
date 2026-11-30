@@ -297,7 +297,7 @@ function Menu.build(self, menu_items)
                 local sha = tostring(self:readCfg().dev_commit or "")
                 local current = sha ~= ""
                     and (Update.DEV_BRANCH .. "@" .. sha:sub(1, 7))
-                    or (Update.currentVersion() or "?")
+                    or (Update.DEV_BRANCH .. "@" .. _("未裝"))
                 return T(_("檢查更新（目前 %1）"), current)
             end,
             callback = function() self:checkUpdates() end,
