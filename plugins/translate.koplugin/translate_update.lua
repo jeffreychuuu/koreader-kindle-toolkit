@@ -81,10 +81,17 @@ end
 
 -- 目前插件版本：由本檔位置找回 _meta.lua
 function U.pluginDir()
+    -- 標準安裝位置：<koreader>/plugins/translate.koplugin（絕對路徑）
+    local okStorage, DataStorage = pcall(require, "datastorage")
+    if okStorage and type(DataStorage) == "table" and type(DataStorage.getDataDir) == "function" then
+        local ok, base = pcall(DataStorage.getDataDir, DataStorage)
+        if ok and type(base) == "string" and base ~= "" then
+            return base .. "/plugins/translate.koplugin"
+        end
+    end
     local source = debug.getinfo(1, "S").source or ""
     source = source:gsub("^@", "")
     local dir = source:match("^(.*)/[^/]+$")
-    -- KOReader 有時用相對路徑載入插件；換目錄前一定要變成絕對路徑
     if dir and dir:sub(1, 1) ~= "/" then
         local ok, cwd = pcall(function() return lfs.currentdir() end)
         if ok and type(cwd) == "string" then
@@ -96,12 +103,19 @@ end
 
 function U.currentVersion()
     local dir = U.pluginDir()
-    if not dir then return nil end
-    local chunk = loadfile(dir .. "/_meta.lua")
-    if not chunk then return nil end
-    local ok, meta = pcall(chunk)
-    if not ok or type(meta) ~= "table" then return nil end
-    return meta.version
+    if dir then
+        local file = io.open(dir .. "/_meta.lua", "r")
+        if file then
+            local text = file:read("*a") or ""
+            file:close()
+            local version = text:match('version%s*=%s*"([^"]+)"')
+            if version and version ~= "" then return version end
+        end
+    end
+    -- 後備：KOReader 已載入的 _meta
+    local ok, meta = pcall(require, "_meta")
+    if ok and type(meta) == "table" and meta.version then return meta.version end
+    return nil
 end
 
 -- ── json / http ─────────────────────────────────────────
