@@ -189,7 +189,7 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 
 ### 測試更新（開發版）
 
-- 翻譯 ▸ **進階選項**：先查 `main` 最新 commit，再顯示「最新測試版 main@…」同「目前安裝 main@…」；按「更新」前先睇到警告（可能令插件無法載入）
+- 翻譯 ▸ **進階選項**：背景查 `main` 最新 commit → 先警告開發版風險 → 確認進入 → 顯示最新測試版與目前安裝狀態 → 按「測試更新」再確認版本 → 才更新
 - 正式項目顯示「檢查更新（目前 x.y.z）」，x.y.z 係**現時插件版本**（包括 Dev 更新後嘅版本）
 - 直接由 `main` 分支最新 commit 安裝，不需開 release
 - 按下會先彈警告：開發版可能有 bug，甚至令插件無法載入；更新會保留上一版為 `translate.koplugin.bak`
