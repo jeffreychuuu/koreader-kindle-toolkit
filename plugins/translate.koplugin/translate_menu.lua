@@ -82,7 +82,10 @@ function Menu.build(self, menu_items)
             local epub = self:currentEpub()
             if epub then
                 local n = self:restoreEpubFile(epub)
-                if n > 0 then self:reloadCurrent() end
+                if n > 0 then
+                    self:suppressAuto(epub)
+                    self:reloadCurrent()
+                end
                 UIManager:show(InfoMessage:new{ text = T(_("已還原 %1 個檔案，已重新載入。"), n), timeout = 3 })
                 return
             end
@@ -92,7 +95,10 @@ function Menu.build(self, menu_items)
                 return
             end
             local n = self:restoreDir(dir)
-            if n > 0 then self:reloadCurrent() end
+            if n > 0 then
+                self:suppressAuto(dir)
+                self:reloadCurrent()
+            end
             UIManager:show(InfoMessage:new{ text = T(_("已還原 %1 章，已重新載入。"), n), timeout = 3 })
         end,
     }
@@ -105,6 +111,7 @@ function Menu.build(self, menu_items)
                 local had_orig = lfs.attributes(self:epubPaths(epub).orig, "mode") == "file"
                 if had_orig then self:restoreEpubFile(epub) end
                 os.remove(self:epubPaths(epub).ctmode)
+                self:suppressAuto(epub)
                 self:reloadCurrent()
                 UIManager:show(InfoMessage:new{
                     text = had_orig and _("已還原原檔並清除轉換紀錄。")
@@ -121,6 +128,7 @@ function Menu.build(self, menu_items)
             local n = self:restoreDir(dir)
             self:purgeConvFiles(dir)
             os.remove(dir .. "/" .. MODEFILE)
+            self:suppressAuto(dir)
             self:reloadCurrent()
             UIManager:show(InfoMessage:new{ text = T(_("已還原 %1 章並清除備份。"), n), timeout = 4 })
         end,

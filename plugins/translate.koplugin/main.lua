@@ -30,6 +30,7 @@ local function isEpubPath(p)
     return Epub.isEpub(p)
 end
 local Chapter = require("translate_chapter")
+local Guard = require("translate_guard")
 local Jobs = require("translate_jobs")
 local Dbg = require("translate_dbg")
 local Menu = require("translate_menu")
@@ -42,7 +43,6 @@ local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 -- 每次開書 KOReader 都會建立新的 plugin 實例，但背景監看只可以有一份，
 -- 所以以下狀態全部放在模組層級共用。
 local CURRENT              -- 目前 reader 使用的實例
-local SKIP_AUTO = {}       -- 改過語言、等重開書才自動轉換
 
 -- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
 local function pathKey(path)
@@ -84,10 +84,18 @@ function Qimao:setLang(lang)
     -- 改完語言唔好即刻重譯正在看的書，等重開書或用「立即翻譯」
     Jobs.reset()
     local ui = CURRENT and CURRENT.ui
-    local file = ui and ui.document and ui.document.file
-    if type(file) == "string" then
-        SKIP_AUTO[pathKey(file)] = true
-        dbg("skip auto until reopen: %s", tostring(file))
+    self:suppressAuto(ui and ui.document and ui.document.file)
+end
+
+-- 還原／清除／改語言／重新排版後會 reload；那次 reload 不應觸發自動翻譯
+function Qimao:suppressAuto(path)
+    if type(path) ~= "string" or path == "" then return end
+    local key = pathKey(path)
+    Guard.suppress(key)
+    local dir = Guard.dirOf(key)
+    -- 只有章節書才連所屬目錄一併抑制；EPUB 的 parent 係 documents，會誤傷其他書
+    if dir and dir:find("/.moon/cache/", 1, true) then
+        Guard.suppress(pathKey(dir))
     end
 end
 
@@ -146,6 +154,15 @@ end
 function Qimao:autoPrepare(file)
     local cfg = self:readCfg()
     dbg("autoPrepare file=%s auto=%s", tostring(file), tostring(cfg.auto))
+    -- reload 由還原／清除／改語言／排版引起時，不要即時翻譯
+    if type(file) == "string" then
+        local key = pathKey(file)
+        local dir = Guard.dirOf(key)
+        if Guard.consume(key) or (dir and Guard.consume(pathKey(dir))) then
+            dbg("auto suppressed after restore: %s", file)
+            return
+        end
+    end
     -- 自動翻譯只在「開書／切章」這兩個事件觸發；
     -- 換了文件就代表是新的閱讀事件，先前按過的「取消」不再生效。
     if type(file) == "string" then
@@ -155,7 +172,6 @@ function Qimao:autoPrepare(file)
             Jobs.clearDeclined()
         end
     end
-    if type(file) == "string" then SKIP_AUTO[pathKey(file)] = nil end
     if tonumber(cfg.auto) ~= 1 then return end
     if type(file) ~= "string" then return end
 
@@ -658,6 +674,7 @@ function Qimao:cleanBookNow()
         return self:cleanDir(dir)
     end
     local function done(n, err)
+        self:suppressAuto(epub or dir)
         pcall(self.reloadCurrent, self)
         UIManager:show(Notification:new{
             text = n and T(_("已重新排版 %1 個檔案。"), tostring(n))
@@ -1220,6 +1237,7 @@ function Qimao:clearLang(lang)
     if self:appliedLang("dir", dir) == lang then
         self:setAppliedLang("dir", dir, nil)
     end
+    self:suppressAuto(dir)
     local n = self:restoreDir(dir)
     if n > 0 then self:reloadCurrent() end
     UIManager:show(InfoMessage:new{
