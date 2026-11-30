@@ -691,32 +691,20 @@ function Qimao:checkUpdates()
         })
     end
     local function afterCheck(res)
-        local head = res and res.head
-        if not head then
+        local release = res and res.release
+        require("translate_dbg").write("stable update check tag=%s err=%s",
+            tostring(release and release.tag), tostring(res and res.err))
+        if not release then
             info(T(_("檢查更新失敗：%1"), tostring(res and res.err or "?")))
             return
         end
-        if installed == head.sha then
-            info(_("已是最新測試版。"))
+        local installed_version = Update.currentVersion() or "?"
+        if not Update.newer(release.tag, installed_version) then
+            info(T(_("已是最新版本（%1）。"), installed_version))
             return
         end
-        local ConfirmBox = require("ui/widget/confirmbox")
-        UIManager:show(ConfirmBox:new{
-            text = T(_("最新測試版：%1@%2\n目前安裝：%3\n\nCommit 訊息：%4\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak。\n\n確定要更新嗎？"),
-                branch, head.short, installed_label,
-                head.message ~= "" and head.message or _("(無 commit 訊息)")),
-            ok_text = _("更新"),
-            cancel_text = _("取消"),
-            ok_callback = function()
-                self:installUpdate(head.sha, branch .. "@" .. head.short, function()
-                    local c = self:readCfg()
-                    c.dev_commit = head.sha
-                    self:writeCfg(c)
-                end)
-            end,
-        })
+        confirmInstall(release.tag)
     end
-
     local okJ, Job = pcall(require, "workers.job")
     if okJ and type(Job) == "table" then
         Job.run(function()
@@ -770,7 +758,9 @@ function Qimao:checkDevUpdates(cfg)
         end
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-            text = _("注意：測試更新會安裝 main 分支最新 commit。開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak；若載入失敗，可用檔案管理員改名還原。\n\n要更新嗎？"),
+            text = T(_("最新測試版：%1@%2\n目前安裝：%3\n\nCommit 訊息：%4\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak。\n\n確定要更新嗎？"),
+                branch, head.short, installed_label,
+                head.message ~= "" and head.message or _("(無 commit 訊息)")),
             ok_text = _("更新"),
             cancel_text = _("取消"),
             ok_callback = function()
