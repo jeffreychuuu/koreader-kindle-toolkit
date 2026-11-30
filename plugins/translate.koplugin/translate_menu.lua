@@ -40,6 +40,17 @@ function Menu.build(self, menu_items)
         self:writeCfg(c)
     end
 
+    -- 清除類動作要再確認一次，避免手誤
+    local function confirmClear(text, on_ok)
+        local ConfirmBox = require("ui/widget/confirmbox")
+        UIManager:show(ConfirmBox:new{
+            text = text,
+            ok_text = _("清除"),
+            cancel_text = _("取消"),
+            ok_callback = on_ok,
+        })
+    end
+
     local convert_item = {
         text = _("翻譯本書（立即）"),
         callback = function()
@@ -339,13 +350,22 @@ function Menu.build(self, menu_items)
                         if self:hasOrigBackup() then
                             items[#items + 1] = {
                                 text = _("清除：原文備份"),
-                                callback = function() self:clearOrig() end,
+                                callback = function()
+                                    confirmClear(
+                                        _("確定清除本書的原文備份（.orig）？清除後將無法還原原文。"),
+                                        function() self:clearOrig() end)
+                                end,
                             }
                         end
                         for _i, lang in ipairs(self:listCaches()) do
                             items[#items + 1] = {
                                 text = T(_("清除：%1 快取"), LANG_NAME[lang] or lang),
-                                callback = function() self:clearLang(lang) end,
+                                callback = function()
+                                    confirmClear(
+                                        T(_("確定清除「%1」的翻譯快取？之後切換到該語言需要重新翻譯。"),
+                                            LANG_NAME[lang] or lang),
+                                        function() self:clearLang(lang) end)
+                                end,
                             }
                         end
                         if #items == 0 then
