@@ -726,7 +726,8 @@ function Qimao:checkDevUpdates(cfg)
         info(_("沒有網絡，無法檢查更新。"))
         return
     end
-    UIManager:show(Notification:new{ text = _("正在檢查最新測試版…"), timeout = 2 })
+    -- 背景查詢，唔彈「檢查中」提示；有結果先彈對話框
+    require("translate_dbg").write("dev update check start")
 
     local installed = tostring(cfg.dev_commit or "")
     local installed_label = installed ~= "" and (branch .. "@" .. installed:sub(1, 7)) or _("未裝")
