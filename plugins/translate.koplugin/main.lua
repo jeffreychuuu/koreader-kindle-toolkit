@@ -681,7 +681,13 @@ function Qimao:checkUpdates()
             text = T(_("發現新版本 %1（目前 %2），要更新嗎？更新後需重啟 KOReader。"), tag, current),
             ok_text = _("更新"),
             cancel_text = _("取消"),
-            ok_callback = function() self:installUpdate(tag) end,
+            ok_callback = function()
+                self:installUpdate(tag, nil, function()
+                    local c = self:readCfg()
+                    c.dev_commit = ""
+                    self:writeCfg(c)
+                end)
+            end,
         })
     end
     local function afterCheck(res)

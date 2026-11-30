@@ -294,7 +294,11 @@ function Menu.build(self, menu_items)
         {
             text_func = function()
                 local Update = require("translate_update")
-                return T(_("檢查更新（目前 %1）"), Update.currentVersion() or "?")
+                local sha = tostring(self:readCfg().dev_commit or "")
+                local current = sha ~= ""
+                    and (Update.DEV_BRANCH .. "@" .. sha:sub(1, 7))
+                    or (Update.currentVersion() or "?")
+                return T(_("檢查更新（目前 %1）"), current)
             end,
             callback = function() self:checkUpdates() end,
         },
