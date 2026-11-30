@@ -188,7 +188,7 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 
 ### 開發模式
 
-- 翻譯 ▸ **說明**：3 秒內連撳 **7 次**切換開發模式（再撳 7 次關閉）
+- 翻譯 ▸ **說明**：**長按**切換開發模式（會彈確認框；再長按關閉）
 - 開發模式只影響「檢查更新」：改為比對 `main` 分支最新 commit，不需開 release
 - 選單顯示 `檢查更新（Dev main@a1b2c3d）`；更新後把 commit 記入 `translate.cfg` 的 `dev_commit`
 - 關閉開發模式即回復正式 release channel

@@ -18,22 +18,29 @@ local LANG_NAME = Cfg.LANG_NAME
 
 local Menu = {}
 
--- 連撳「說明」解鎖開發模式
-local INFO_TAPS_TO_UNLOCK = 7
-local INFO_TAP_WINDOW = 4
-local info_taps, info_tap_at, info_generation = 0, 0, 0
-
 local INFO_TEXT = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge（免費）線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。")
 
-local function toggleDevMode(self)
-    local cfg = self:readCfg()
-    cfg.dev_mode = tonumber(cfg.dev_mode) == 1 and 0 or 1
-    self:writeCfg(cfg)
-    UIManager:show(InfoMessage:new{
-        text = cfg.dev_mode == 1
-            and _("已開啟開發模式：檢查更新會改用 main 最新 commit。")
-            or _("已關閉開發模式。"),
-        timeout = 4,
+-- 長按「說明」切換開發模式（選單長按預設保持開啟）
+local function confirmToggleDevMode(self)
+    local on = tonumber(self:readCfg().dev_mode) == 1
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = on
+            and _("關閉開發模式？檢查更新會回復正式 release channel。")
+            or _("開啟開發模式？檢查更新會改用 main 分支最新 commit。"),
+        ok_text = on and _("關閉") or _("開啟"),
+        cancel_text = _("取消"),
+        ok_callback = function()
+            local cfg = self:readCfg()
+            cfg.dev_mode = on and 0 or 1
+            self:writeCfg(cfg)
+            UIManager:show(InfoMessage:new{
+                text = cfg.dev_mode == 1
+                    and _("已開啟開發模式：檢查更新會改用 main 最新 commit。")
+                    or _("已關閉開發模式。"),
+                timeout = 4,
+            })
+        end,
     })
 end
 
@@ -322,28 +329,10 @@ function Menu.build(self, menu_items)
         },
 {
             text = _("說明"),
-            keep_menu_open = true,
             callback = function()
-                local now = os.time()
-                if now - info_tap_at > INFO_TAP_WINDOW then info_taps = 0 end
-                info_tap_at = now
-                info_taps = info_taps + 1
-                info_generation = info_generation + 1
-                local generation = info_generation
-
-                if info_taps >= INFO_TAPS_TO_UNLOCK then
-                    info_taps = 0
-                    toggleDevMode(self)
-                    return
-                end
-
-                -- 連撳期間唔彈提示，否則提示會蓋住選單、數唔到第 7 下
-                UIManager:scheduleIn(1.2, function()
-                    if generation ~= info_generation then return end
-                    info_taps = 0
-                    UIManager:show(InfoMessage:new{ text = INFO_TEXT, timeout = 8 })
-                end)
+                UIManager:show(InfoMessage:new{ text = INFO_TEXT, timeout = 8 })
             end,
+            hold_callback = function() confirmToggleDevMode(self) end,
         },
     }
 
