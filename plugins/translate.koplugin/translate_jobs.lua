@@ -164,7 +164,7 @@ function Jobs.run(ctx, kind, path, cfg, quiet, only)
         label = _("翻譯"),
         title = heading,
         text = online
-            and _("使用 Edge 線上翻譯（需聯網），可轉到背景繼續閱讀")
+            and _("使用 Edge（免費）線上翻譯（需聯網），可轉到背景繼續閱讀")
             or _("離線簡繁轉換，可轉到背景繼續閱讀"),
         restartable = false,
         cancellable = true,

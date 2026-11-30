@@ -5,7 +5,7 @@ English ｜ [繁體中文](README.md)
 Two tools for Kindle + KOReader:
 
 1. **KFX / AZW3 → EPUB batch conversion** — the Mac does the CPU work; the Kindle only supplies its catalog and, when needed, its keys.
-2. **KOReader plugin `翻譯` (translate)** — converts chapter-type sources (Qimao, Fanqie, Legado…) and local EPUBs into a target language: Simplified↔Traditional uses the bundled offline dictionary, other languages go through Edge. Includes punctuation and style cleanup. Book titles and filenames are never changed.
+2. **KOReader plugin `翻譯` (translate)** — converts chapter-type sources (Qimao, Fanqie, Legado…) and local EPUBs into a target language: Simplified↔Traditional uses the bundled offline dictionary, other languages go through Edge (free). Includes punctuation and style cleanup. Book titles and filenames are never changed.
 
 > Use this only with books you own. The project ships no DRM-cracking code; DRM-protected books need your own device keys and you are responsible for local law.
 
@@ -85,7 +85,7 @@ Converts web-novel chapters (Qimao, Fanqie, Legado…) and local EPUBs into a
 | Case | How |
 |---|---|
 | Chinese book → Traditional / Simplified | bundled OpenCC dictionary, **offline** |
-| anything → any target | **Edge translate**, needs network |
+| anything → any target | **Edge translate (free)**, needs network |
 
 Titles, filenames, tables of contents and metadata are never touched.
 
@@ -102,7 +102,7 @@ Config: `koreader/translate.cfg` (an old `s2t.cfg` is migrated on first load)
 auto = 1            # convert on book open / chapter switch
 engine = edge       # online engine: edge | google
 lang = zh-Hant      # target language; empty = leave the text alone
-force_online = 0    # 1 = ignore the book's declared language, always use Edge
+force_online = 0    # 1 = ignore the book's declared language, always use the online engine (Edge free)
 clean = 1           # strip inline styles so KOReader typography applies
 quotes = 1          # “” ↔ 「」, …… ↔ …, —— ↔ —
 halfwidth = 0       # ASCII , . ? ! → full-width, only beside CJK
@@ -119,7 +119,7 @@ bidir = 1           # keep one cached copy per language, instant switching
 ├ translation settings ▸
 │   ├ auto translate on open / chapter switch
 │   ├ target language ▸    original / Traditional / Simplified / English / 日本語 / …
-│   ├ engine: Edge ▸       Edge / Google (free)
+│   ├ engine ▸             Edge (free) / Google (free)
 │   ├ force Edge translation (ignore the book's declared language)
 │   └ punctuation ▸        only shown for Chinese targets
 ├ re-typeset this book only (no translation)
@@ -141,10 +141,10 @@ bidir = 1           # keep one cached copy per language, instant switching
   bare `zh` or a missing tag
 - **Offline vs online**: a Chinese book with a Chinese target stays offline;
   everything else goes through the selected online engine
-- **Engine fallback**: Edge or Google (free) can be primary; segments the primary
+- **Engine fallback**: Edge (free) or Google (free) can be primary; segments the primary
   fails are retried on the other engine, and an engine that fails outright is
   skipped for 10 minutes
-- **Progress dialog**: every Edge run opens a progress window with “run in background”
+- **Progress dialog**: every online run opens a progress window with “run in background”
   and “cancel”
 - **Batching and retries**: 40 segments / 4000 chars per request; a failed batch
   is retried in halves and a segment that still fails is skipped with its
@@ -163,7 +163,7 @@ bidir = 1           # keep one cached copy per language, instant switching
 - EPUBs over 120 MB are refused (PW3 memory)
 - Falls back to synchronous mode if moon's `workers` are unavailable (may briefly stall)
 - The dictionary is an OpenCC subset; proper nouns can still be mis-converted
-- **Edge translation needs a network connection**; offline runs only do script conversion
+- **Edge (free) translation needs a network connection**; offline runs only do script conversion
 - Edge is a free Microsoft endpoint with no SLA: it can rate-limit or reject individual
   segments. Rejected segments keep their original text and are logged; retry via
   clear → clear <language> cache
