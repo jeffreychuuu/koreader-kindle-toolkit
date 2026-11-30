@@ -675,10 +675,11 @@ function Qimao:checkUpdates()
     local function info(text)
         UIManager:show(InfoMessage:new{ text = text, timeout = 5 })
     end
-    local function confirmInstall(tag)
+    local function confirmInstall(tag, current_label)
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-            text = T(_("發現新版本 %1（目前 %2），要更新嗎？更新後需重啟 KOReader。"), tag, current),
+            text = T(_("發現正式版本 %1（目前 %2），要切換嗎？更新後需重啟 KOReader。"),
+                tag, current_label or current),
             ok_text = _("更新"),
             cancel_text = _("取消"),
             ok_callback = function()
@@ -699,11 +700,15 @@ function Qimao:checkUpdates()
             return
         end
         local installed_version = Update.currentVersion() or "?"
-        if not Update.newer(release.tag, installed_version) then
+        local ref = Update.installedRef() or ""
+        local dev_build = ref:match("^main@") ~= nil
+            or tostring(self:readCfg().dev_commit or "") ~= ""
+        -- Dev build 的版本號可能高過正式 release，但仍然應該可以切換回正式版
+        if not dev_build and not Update.newer(release.tag, installed_version) then
             info(T(_("已是最新版本（%1）。"), installed_version))
             return
         end
-        confirmInstall(release.tag)
+        confirmInstall(release.tag, dev_build and ref ~= "" and ref or installed_version)
     end
     local okJ, Job = pcall(require, "workers.job")
     if okJ and type(Job) == "table" then
