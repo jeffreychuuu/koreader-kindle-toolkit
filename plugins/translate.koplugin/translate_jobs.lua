@@ -70,6 +70,15 @@ function Jobs.reset()
 end
 
 -- 需要聯網的操作先確認連線（未連線時 KOReader 會引導開 Wi-Fi）
+-- 現時有冇網絡；模組不存在時當作有（桌面測試）
+function Jobs.networkConnected()
+    local okN, NetworkMgr = pcall(require, "ui/network/manager")
+    if not okN or type(NetworkMgr) ~= "table" or type(NetworkMgr.isConnected) ~= "function" then
+        return true
+    end
+    return NetworkMgr:isConnected() == true
+end
+
 function Jobs.withNetwork(fn)
     local okN, NetworkMgr = pcall(require, "ui/network/manager")
     if not okN or type(NetworkMgr) ~= "table" then return fn() end
@@ -104,7 +113,7 @@ local function notify(text, timeout)
     UIManager:show(Notification:new{ text = text, timeout = timeout or 4 })
 end
 
-function Jobs.run(ctx, kind, path, cfg, quiet, only)
+function Jobs.run(ctx, kind, path, cfg, quiet, only, offline)
     local busy_key = Fs.key(path)
     if Jobs.isBusy(busy_key) then
         notify(_("這本書已在翻譯中，請稍候。"), 3)
@@ -125,13 +134,13 @@ function Jobs.run(ctx, kind, path, cfg, quiet, only)
     local okW, Dialog = pcall(require, "workers.ui.task_dialog")
     local okJ, Job = pcall(require, "workers.job")
     if not (okW and okJ) then
-        local n
-        if kind == "epub" then n = ctx:convertEpubBlocking(path, cfg)
-        else n = ctx:convertDirBlocking(path, cfg) end
+        local n, err
+        if kind == "epub" then n, err = ctx:convertEpubBlocking(path, cfg, nil, offline)
+        else n, err = ctx:convertDirBlocking(path, cfg, nil, nil, offline) end
         if n then ctx:reloadCurrent() end
         UIManager:show(InfoMessage:new{
-            text = n and T(_("已轉換 %1。"), n) or _("轉換失敗"),
-            timeout = 4,
+            text = n and T(_("已轉換 %1。"), n) or T(_("無法翻譯：%1"), tostring(err or "?")),
+            timeout = 5,
         })
         return
     end
@@ -175,10 +184,13 @@ function Jobs.run(ctx, kind, path, cfg, quiet, only)
                     pcall(progress, { count = cur, total = total or 0 })
                 end
                 if kind == "epub" then
-                    local n, title = ctx:convertEpubBlocking(path, cfg, cb)
-                    return { n = n or 0, title = title or "" }
+                    local n, title = ctx:convertEpubBlocking(path, cfg, cb, offline)
+                    if n == nil then return { err = title or "translate failed" } end
+                    return { n = n, title = title or "" }
                 end
-                return { n = ctx:convertDirBlocking(path, cfg, cb, only) or 0, title = "" }
+                local n, err = ctx:convertDirBlocking(path, cfg, cb, only, offline)
+                if n == nil then return { err = err or "translate failed" } end
+                return { n = n, title = "" }
             end, {
                 name = "translate.convert",
                 kind = "heavy",
@@ -189,8 +201,12 @@ function Jobs.run(ctx, kind, path, cfg, quiet, only)
                     end
                 end,
                 on_done = function(res)
-                    Dbg.write("job done n=%s", tostring(res and res.n))
-                    finish({ ok = true, n = res and res.n or 0, title = res and res.title or "" })
+                    Dbg.write("job done n=%s err=%s", tostring(res and res.n), tostring(res and res.err))
+                    if res and res.err then
+                        finish({ ok = false, err = res.err })
+                    else
+                        finish({ ok = true, n = res and res.n or 0, title = res and res.title or "" })
+                    end
                 end,
                 on_failed = function(err)
                     Dbg.write("job failed: %s", tostring(err))
@@ -287,7 +303,9 @@ function Jobs.start(ctx, kind, path, cfg, only)
     end
     local key = Fs.key(path)
     local online = ctx:needsOnline(kind, path, cfg)
-    Dbg.write("Jobs.start online=%s quiet_kind=%s", tostring(online), tostring(kind))
+    -- 冇網絡時唔好召喚連線對話框：直接行快取模式，缺快取就明確報錯
+    local offline = online and not Jobs.networkConnected()
+    Dbg.write("Jobs.start online=%s offline=%s kind=%s", tostring(online), tostring(offline), tostring(kind))
     -- 章節書的離線簡繁一律靜默（只登記背景工作）；只有 Edge 才開進度視窗
     local quiet = (kind == "dir" and not online)
     local last = LAST_ZERO[key]
@@ -297,8 +315,8 @@ function Jobs.start(ctx, kind, path, cfg, only)
     end
 
     -- 只有 Edge 需要聯網；章節書離線已是靜默
-    local function run() Jobs.run(ctx, kind, path, cfg, quiet, only) end
-    if online then
+    local function run() Jobs.run(ctx, kind, path, cfg, quiet, only, offline) end
+    if online and not offline then
         Jobs.withNetwork(run)
     else
         run()

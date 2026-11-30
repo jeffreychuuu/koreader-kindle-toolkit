@@ -477,7 +477,7 @@ function Qimao:purgeBackups()
 end
 
 -- ── 子程序用（不碰 UI）───────────────────────────────────
-function Qimao:convertDirBlocking(dir, cfg, progress, only)
+function Qimao:convertDirBlocking(dir, cfg, progress, only, offline)
     dbg("convertDir start dir=%s only=%s", tostring(dir), tostring(only))
     local target = self:targetLang(cfg)
     local online = false
@@ -541,9 +541,12 @@ function Qimao:convertDirBlocking(dir, cfg, progress, only)
                 if online then
                     if clean == 1 then html = Conv.clean(html) end
                     local out_html, _n, err = self:translateHtmlSync(
-                        html, target, dir .. "/tr-" .. target .. ".jsonl")
+                        html, target, dir .. "/tr-" .. target .. ".jsonl", offline)
                     if not out_html then
                         logger.warn("translate: translate chapter failed", files[i], tostring(err))
+                        if offline then
+                            return nil, _("沒有網絡，且快取不完整，無法翻譯。")
+                        end
                     else
                         html = out_html
                     end
@@ -695,7 +698,7 @@ function Qimao:cleanBookNow()
     end
 end
 
-function Qimao:convertEpubBlocking(path, cfg, progress)
+function Qimao:convertEpubBlocking(path, cfg, progress, offline)
     local A = getArchiver()
     if not A then return nil, "" end
     local attr = lfs.attributes(path, "size")
@@ -863,10 +866,12 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
                         if low:match("%.x?html$") then
                             if clean == 1 then data = Conv.clean(data) end
                             local out, _n, failed = self:translateHtmlSync(
-                                data, target, self:trCacheFile(P.dir, target))
+                                data, target, self:trCacheFile(P.dir, target), offline)
                             if not out then
                                 rd:close(); wr:close(); os.remove(tmp)
-                                return nil, "translate failed"
+                                return nil, offline
+                                    and _("沒有網絡，且快取不完整，無法翻譯。")
+                                    or "translate failed"
                             end
                             if failed and failed > 0 then
                                 failed_total = (failed_total or 0) + failed

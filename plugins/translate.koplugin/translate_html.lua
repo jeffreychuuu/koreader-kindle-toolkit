@@ -19,7 +19,7 @@ function Html.isChinese(html)
 end
 
 -- 翻譯一段 HTML，回傳 out, 段數, 失敗段數（0 表示全部成功）
-function Html.translate(html, target, cache_file)
+function Html.translate(html, target, cache_file, cache_only)
     local texts = Trans.texts(html)
     if #texts == 0 then return html, 0, 0 end
 
@@ -30,6 +30,11 @@ function Html.translate(html, target, cache_file)
             seen[text] = true
             missing[#missing + 1] = text
         end
+    end
+
+    -- 離線：只准用快取，缺任何一段就唔好改寫
+    if cache_only and #missing > 0 then
+        return nil, 0, "no-cache"
     end
 
     local failed = 0
