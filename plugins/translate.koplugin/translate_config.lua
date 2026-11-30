@@ -15,6 +15,12 @@ C.CONFIG_OLD = data_dir .. "/s2t.cfg"
 
 C.DEFAULTS = {
     s2t = 1,
+    engine = "edge",
+    llm_endpoint = "",
+    llm_key = "",
+    llm_model = "",
+    llm_temperature = 0.2,
+    llm_fallback_edge = 1,
     lang = "",
     force_online = 0,
     clean = 1,
@@ -59,9 +65,11 @@ function C.write(cfg)
     if not f then return false end
     local lang = type(cfg.lang) == "string" and cfg.lang or ""
     f:write(string.format(
-        "# 翻譯 設定\nauto = %d\ns2t = %d\nlang = %s\nforce_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\n",
-        cfg.auto or 0, cfg.s2t or 0, lang, cfg.force_online or 0, cfg.clean or 0, cfg.quotes or 0,
-        cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0))
+        "# 翻譯 設定\nauto = %d\ns2t = %d\nengine = %s\nlang = %s\nforce_online = %d\nclean = %d\nquotes = %d\nhalfwidth = %d\nkeep_orig = %d\nbidir = %d\ndebug = %d\nllm_endpoint = %s\nllm_key = %s\nllm_model = %s\nllm_temperature = %s\nllm_fallback_edge = %d\n",
+        cfg.auto or 0, cfg.s2t or 0, tostring(cfg.engine or "edge"), lang, cfg.force_online or 0,
+        cfg.clean or 0, cfg.quotes or 0, cfg.halfwidth or 0, cfg.keep_orig or 0, cfg.bidir or 0, cfg.debug or 0,
+        tostring(cfg.llm_endpoint or ""), tostring(cfg.llm_key or ""), tostring(cfg.llm_model or ""),
+        tostring(cfg.llm_temperature or 0.2), tonumber(cfg.llm_fallback_edge or 1) or 1))
     f:close()
     return true
 end
@@ -116,7 +124,13 @@ function C.stampOf(cfg)
     local h = 0
     local lang = tostring(cfg.lang or "")
     for i = 1, #lang do h = (h * 37 + lang:byte(i)) % 100000 end
-    return h * 1000 + flags
+    local base = h * 1000 + flags
+    local engine = tostring(cfg.engine or "edge")
+    if engine == "edge" then return base end
+    -- 非預設引擎要令舊快取失效，但不影響 Edge 使用者的既有 stamp
+    local eh = 0
+    for i = 1, #engine do eh = (eh * 37 + engine:byte(i)) % 1000 end
+    return base * 1000 + eh
 end
 
 return C

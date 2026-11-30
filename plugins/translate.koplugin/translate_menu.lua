@@ -145,6 +145,108 @@ function Menu.build(self, menu_items)
                 end,
             },
             {
+                text_func = function()
+                    local cur = self:readCfg().engine or "edge"
+                    return T(_("翻譯引擎：%1"), cur == "llm" and "LLM" or _("Edge（免費）"))
+                end,
+                sub_item_table_func = function()
+                    local items = {}
+                    for _i, item in ipairs({
+                        { code = "edge", name = _("Edge（免費）") },
+                        { code = "llm", name = "LLM" },
+                    }) do
+                        items[#items + 1] = {
+                            text = item.name, radio = true,
+                            checked_func = function()
+                                return (self:readCfg().engine or "edge") == item.code
+                            end,
+                            callback = function()
+                                local c = self:readCfg()
+                                c.engine = item.code
+                                self:writeCfg(c)
+                            end,
+                        }
+                    end
+                    return items
+                end,
+            },
+            {
+                text = _("LLM 設定"),
+                sub_item_table_func = function()
+                    local function current(key)
+                        return tostring(self:readCfg()[key] or "")
+                    end
+                    local function edit(key, title, hint, password, numeric)
+                        return {
+                            text_func = function()
+                                local value = current(key)
+                                if password and value ~= "" then value = "******" end
+                                return T("%1：%2", title, value ~= "" and value or _("未設定"))
+                            end,
+                            callback = function()
+                                local InputDialog = require("ui/widget/inputdialog")
+                                local dialog
+                                dialog = InputDialog:new{
+                                    title = title,
+                                    input = current(key),
+                                    input_hint = hint,
+                                    text_type = password and "password" or nil,
+                                    buttons = {
+                                        {
+                                            {
+                                                text = _("取消"),
+                                                id = "close",
+                                                callback = function() UIManager:close(dialog) end,
+                                            },
+                                            {
+                                                text = _("儲存"),
+                                                is_enter_default = true,
+                                                callback = function()
+                                                    local text = dialog:getInputText()
+                                                    if numeric then text = tonumber(text) or 0.2 end
+                                                    local c = self:readCfg()
+                                                    c[key] = text
+                                                    self:writeCfg(c)
+                                                    UIManager:close(dialog)
+                                                    UIManager:show(InfoMessage:new{
+                                                        text = T(_("已儲存 %1"), title),
+                                                        timeout = 2,
+                                                    })
+                                                end,
+                                            },
+                                        },
+                                    },
+                                }
+                                UIManager:show(dialog)
+                                dialog:onShowKeyboard()
+                            end,
+                        }
+                    end
+                    return {
+                        edit("llm_endpoint", _("接口地址"), "https://api.example.com/v1", false, false),
+                        edit("llm_key", _("API 密鑰"), _("輸入 API 密鑰"), true, false),
+                        edit("llm_model", _("模型"), "gpt-4o-mini", false, false),
+                        edit("llm_temperature", _("溫度"), "0.2", false, true),
+                        {
+                            text = _("LLM 失敗時改用 Edge"),
+                            checked_func = function()
+                                return tonumber(self:readCfg().llm_fallback_edge or 1) == 1
+                            end,
+                            callback = function()
+                                setToggle("llm_fallback_edge",
+                                    _("已開啟 LLM → Edge 備援。"),
+                                    _("已關閉 LLM → Edge 備援。"))
+                            end,
+                        },
+                        {
+                            text = _("接口地址填到 /v1 即可，會自動接上 /chat/completions。API 密鑰以明文存於 translate.cfg。"),
+                            enabled_func = function() return false end,
+                            callback = function() end,
+                        },
+                    }
+                end,
+            },
+            {
                 text = _("強制線上翻譯（忽略書本標明的語言）"),
                 checked_func = function() return isOn("force_online") end,
                 callback = function()
@@ -257,7 +359,7 @@ function Menu.build(self, menu_items)
             text = _("說明"),
             callback = function()
                 UIManager:show(InfoMessage:new{
-                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge（免費）線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
+                    text = _("目標語言只改內容，書名與檔名永不轉換。中文書選繁／簡會用內建詞表離線轉換；其他語言用 Edge（免費）或 LLM 線上翻譯，需要聯網。若書本標明的語言有誤，可開啟「強制線上翻譯」，然後按「翻譯本書（立即）」。需要線上翻譯時一定會開啟進度視窗，可按「後台運行」繼續閱讀，或按「取消」中止。「重新排版本書」只清理樣式，不會翻譯。網絡書逐章處理，本地 EPUB 逐檔重寫；原文可保存為 .orig 以便還原。"),
                     timeout = 8,
                 })
             end,
