@@ -702,8 +702,8 @@ function Qimao:checkUpdates()
         end
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-            text = T(_("最新測試版：%1@%2\n\nCommit 訊息：%3\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak。\n\n確定要更新嗎？"),
-                branch, head.short,
+            text = T(_("最新測試版：%1@%2\n目前安裝：%3\n\nCommit 訊息：%4\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak。\n\n確定要更新嗎？"),
+                branch, head.short, installed_label,
                 head.message ~= "" and head.message or _("(無 commit 訊息)")),
             ok_text = _("更新"),
             cancel_text = _("取消"),
@@ -751,6 +751,9 @@ function Qimao:checkDevUpdates(cfg)
     require("translate_dbg").write("dev update check start")
 
     local installed = tostring(cfg.dev_commit or "")
+    local installed_label = installed ~= ""
+        and (branch .. "@" .. installed:sub(1, 7))
+        or _("未裝")
 
     local function afterCheck(res)
         local head = res and res.head
