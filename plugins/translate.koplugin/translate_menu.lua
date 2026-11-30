@@ -58,6 +58,8 @@ function Menu.build(self, menu_items)
                 local cfg = self:readCfg()
                 local epub = self:currentEpub()
                 local dir = (not epub) and self:currentDir() or nil
+                require("translate_dbg").write("menu convert: epub=%s dir=%s target=%s",
+                    tostring(epub), tostring(dir), tostring(self:targetLang(cfg)))
                 if not epub and not dir then
                     UIManager:show(InfoMessage:new{ text = _("找不到可以轉換的內容，請先開啟本書。"), timeout = 3 })
                     return
@@ -292,7 +294,16 @@ function Menu.build(self, menu_items)
 
     menu_items.translate = {
         text = _("翻譯"),
-        sub_item_table = base_items,
+        sub_item_table_func = function()
+            local items = {}
+            for _i, item in ipairs(base_items) do
+                -- 沒有原文備份時不顯示「還原本書原文」
+                if item ~= restore_item or self:hasOrigBackup() then
+                    items[#items + 1] = item
+                end
+            end
+            return items
+        end,
     }
 end
 

@@ -462,6 +462,7 @@ end
 
 -- ── 子程序用（不碰 UI）───────────────────────────────────
 function Qimao:convertDirBlocking(dir, cfg, progress, only)
+    dbg("convertDir start dir=%s only=%s", tostring(dir), tostring(only))
     local target = self:targetLang(cfg)
     local online = false
     if target ~= "" then
@@ -486,6 +487,7 @@ function Qimao:convertDirBlocking(dir, cfg, progress, only)
     local cur_stamp, cur_max = readMarker(marker)
     local marker_mtime = lfs.attributes(marker, "modification") or 0
     local full = (cur_stamp ~= stamp)
+    dbg("convertDir files=%d online=%s full=%s marker=%s", #files, tostring(online), tostring(full), tostring(cur_stamp))
     local done_n, max_idx = 0, math.max(cur_max or 0, 0)
     for i = 1, #files do
         local idx = tonumber(files[i]:match("%d+")) or 0

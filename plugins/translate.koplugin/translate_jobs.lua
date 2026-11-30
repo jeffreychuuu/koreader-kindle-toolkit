@@ -280,12 +280,14 @@ end
 local QUIET_SECONDS = 300
 
 function Jobs.start(ctx, kind, path, cfg, only)
+    Dbg.write("Jobs.start kind=%s path=%s only=%s", tostring(kind), tostring(path), tostring(only))
     if ctx:alreadyTargetLang(kind, path, cfg) then
         notify(_("本書語言已與目標語言相同，毋須翻譯。"), 4)
         return
     end
     local key = Fs.key(path)
     local online = ctx:needsOnline(kind, path, cfg)
+    Dbg.write("Jobs.start online=%s quiet_kind=%s", tostring(online), tostring(kind))
     -- 章節書的離線簡繁一律靜默（只登記背景工作）；只有 Edge 才開進度視窗
     local quiet = (kind == "dir" and not online)
     local last = LAST_ZERO[key]
