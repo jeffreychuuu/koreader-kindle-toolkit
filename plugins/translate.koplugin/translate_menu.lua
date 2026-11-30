@@ -33,6 +33,13 @@ function Menu.build(self, menu_items)
         return tonumber(self:readCfg()[key]) == 1
     end
 
+    -- 靜默切換：唔彈提示，狀態由選單勾選反映
+    local function toggleSilent(key)
+        local c = self:readCfg()
+        c[key] = tonumber(c[key]) == 1 and 0 or 1
+        self:writeCfg(c)
+    end
+
     local convert_item = {
         text = _("翻譯本書（立即）"),
         callback = function()
@@ -313,16 +320,14 @@ function Menu.build(self, menu_items)
                             text = _("保留：原文備份"),
                             checked_func = function() return isOn("keep_orig") end,
                             callback = function()
-                                setToggle("keep_orig", _("已保留 .orig 備份。"), _("日後不再保留備份。"))
+                                toggleSilent("keep_orig")
                             end,
                         },
                         {
                             text = _("保留：其他語言快取"),
                             checked_func = function() return isOn("bidir") end,
                             callback = function()
-                                setToggle("bidir",
-                                    _("已保留語言快取（每種語言多佔一份空間）。"),
-                                    _("已關閉語言快取（切換目標語言需重新翻譯）。"))
+                                toggleSilent("bidir")
                             end,
                         },
                     },
