@@ -15,3 +15,6 @@ meta_raw.txt
 categories.txt
 categories.txt.bak
 dist/
+
+# graphify artifacts
+graphify-out/
