@@ -188,7 +188,7 @@ MIT for the code. `translate.koplugin` depends on moon/月读 (GPL-3.0) for its 
 ### Test updates (development builds)
 
 - Translate ▸ **Advanced ▸ Test update**: looks up the latest `main` commit and shows the target `main@…` with a warning; only confirmation downloads it
-- The stable row reads “Check for updates (current x.y.z)”, where x.y.z is the **installed plugin version**, including after a dev update
+- The row reads “Check for updates (main@abc1234)” or “(v0.3.16)”, showing the **installed build commit/tag**, not the plugin version number
 - Installs directly from the latest commit on `main`; no release needed
 - A warning is shown first: development builds can contain bugs or even stop
   the plugin from loading; the previous copy is kept as `translate.koplugin.bak`

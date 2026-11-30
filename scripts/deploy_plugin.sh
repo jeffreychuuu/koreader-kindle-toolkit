@@ -48,4 +48,15 @@ if [ "$fail" -ne 0 ]; then
     exit 1
 fi
 
+REF="${PLUGIN_REF:-}"
+if [ -z "$REF" ]; then
+    BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+    SHA=$(git rev-parse --short=7 HEAD 2>/dev/null || true)
+    [ -n "$SHA" ] && REF="${BRANCH:-main}@$SHA"
+fi
+if [ -n "$REF" ]; then
+    printf '%s\n' "$REF" > "$DST/commit.txt"
+    echo "build: $REF"
+fi
+
 echo "已部署並驗證 $(ls "$SRC"/*.lua | wc -l | tr -d ' ') 個檔案 → $DST"

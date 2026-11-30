@@ -294,11 +294,12 @@ function Menu.build(self, menu_items)
         {
             text_func = function()
                 local Update = require("translate_update")
-                local sha = tostring(self:readCfg().dev_commit or "")
-                local current = sha ~= ""
-                    and (Update.DEV_BRANCH .. "@" .. sha:sub(1, 7))
-                    or (Update.DEV_BRANCH .. "@" .. _("未裝"))
-                return T(_("檢查更新（目前 %1）"), current)
+                local ref = Update.installedRef()
+                if not ref then
+                    local sha = tostring(self:readCfg().dev_commit or "")
+                    ref = sha ~= "" and (Update.DEV_BRANCH .. "@" .. sha:sub(1, 7)) or _("未知版本")
+                end
+                return T(_("檢查更新（%1）"), ref)
             end,
             callback = function() self:checkUpdates() end,
         },

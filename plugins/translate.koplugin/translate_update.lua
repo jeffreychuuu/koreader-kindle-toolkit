@@ -101,6 +101,28 @@ function U.pluginDir()
     return dir
 end
 
+function U.commitFile(dir)
+    return (dir or U.pluginDir()) .. "/commit.txt"
+end
+
+-- 已安裝 build 的標示，例如 main@1eda94b 或 v0.3.16
+function U.installedRef(dir)
+    local file = io.open(U.commitFile(dir), "r")
+    if not file then return nil end
+    local text = (file:read("*a") or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    file:close()
+    return text ~= "" and text or nil
+end
+
+function U.writeInstalledRef(ref, dir)
+    if type(ref) ~= "string" or ref == "" then return false end
+    local file = io.open(U.commitFile(dir), "w")
+    if not file then return false end
+    file:write(ref, "\n")
+    file:close()
+    return true
+end
+
 function U.currentVersion()
     local dir = U.pluginDir()
     if dir then
