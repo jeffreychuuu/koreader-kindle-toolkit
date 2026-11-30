@@ -667,10 +667,6 @@ end
 function Qimao:checkUpdates()
     local Update = require("translate_update")
     local Jobs = require("translate_jobs")
-    local cfg = self:readCfg()
-    if tonumber(cfg.dev_mode) == 1 then
-        return self:checkDevUpdates(cfg)
-    end
     local current = Update.currentVersion() or "?"
     if not Jobs.networkConnected() then
         UIManager:show(InfoMessage:new{ text = _("沒有網絡，無法檢查更新。"), timeout = 3 })

@@ -327,12 +327,6 @@ function Menu.build(self, menu_items)
         {
             text_func = function()
                 local Update = require("translate_update")
-                local cfg = self:readCfg()
-                if tonumber(cfg.dev_mode) == 1 then
-                    local sha = tostring(cfg.dev_commit or "")
-                    return T(_("檢查更新（Dev %1@%2）"), Update.DEV_BRANCH,
-                        sha ~= "" and sha:sub(1, 7) or _("未裝"))
-                end
                 return T(_("檢查更新（目前 %1）"), Update.currentVersion() or "?")
             end,
             callback = function() self:checkUpdates() end,
@@ -355,6 +349,18 @@ function Menu.build(self, menu_items)
                 if item ~= restore_item or self:hasOrigBackup() then
                     items[#items + 1] = item
                 end
+            end
+            -- 開發模式：額外多一個 Dev 更新項目，正式項目保持不變
+            if tonumber(self:readCfg().dev_mode) == 1 then
+                local Update = require("translate_update")
+                items[#items + 1] = {
+                    text_func = function()
+                        local sha = tostring(self:readCfg().dev_commit or "")
+                        return T(_("檢查更新（Dev %1@%2）"), Update.DEV_BRANCH,
+                            sha ~= "" and sha:sub(1, 7) or _("未裝"))
+                    end,
+                    callback = function() self:checkDevUpdates(self:readCfg()) end,
+                }
             end
             return items
         end,

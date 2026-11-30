@@ -188,8 +188,10 @@ MIT for the code. `translate.koplugin` depends on moon/月读 (GPL-3.0) for its 
 ### Developer mode
 
 - Translate ▸ **Typography ▸ Re-typeset while translating**: toggle **3 times within 60 seconds** (counted from the first tap) to switch developer mode; the typography setting is restored afterwards
-- In developer mode, “Check for updates” compares against the latest commit on
-  `main` instead of a release, so no release is needed for a build
+- Developer mode adds a separate “Check for updates (Dev main@…)” item; the
+  stable check stays unchanged
+- The dev check compares against the latest commit on `main`, so no release is
+  needed for a build
 - The menu shows `Check for updates (Dev main@a1b2c3d)`; the applied SHA is
   stored as `dev_commit` in `translate.cfg`
 - Turning developer mode off returns to the stable release channel
