@@ -230,7 +230,7 @@ function Menu.build(self, menu_items)
                         local now = os.time()
                         if (Menu._dev_taps or 0) == 0 or not Menu._dev_tap_start
                             or now - Menu._dev_tap_start > 60 then
-                            -- 由第一下起 60 秒內開關 3 次
+                            -- 由第一下起 60 秒內開關 4 次
                             Menu._dev_taps = 0
                             Menu._dev_tap_start = now
                             Menu._dev_clean = tonumber(self:readCfg().clean) or 0
@@ -240,14 +240,14 @@ function Menu.build(self, menu_items)
                         self:writeCfg(cfg)
                         Menu._dev_taps = (Menu._dev_taps or 0) + 1
                         local dbg = require("translate_dbg")
-                        dbg.write("dev toggle %d/3", Menu._dev_taps)
-                        if Menu._dev_taps < 3 then
+                        dbg.write("dev toggle %d/4", Menu._dev_taps)
+                        if Menu._dev_taps < 4 then
                             UIManager:show(Notification:new{
-                                text = T(_("開發模式 %1/3"), Menu._dev_taps),
+                                text = T(_("開發模式 %1/4"), Menu._dev_taps),
                                 timeout = 2,
                             })
                         end
-                        if Menu._dev_taps >= 3 then
+                        if Menu._dev_taps >= 4 then
                             local c = self:readCfg()
                             c.dev_mode = tonumber(c.dev_mode) == 1 and 0 or 1
                             c.clean = Menu._dev_clean
