@@ -751,9 +751,12 @@ function Qimao:checkDevUpdates(cfg)
     require("translate_dbg").write("dev update check start")
 
     local installed = tostring(cfg.dev_commit or "")
-    local installed_label = installed ~= ""
-        and (branch .. "@" .. installed:sub(1, 7))
-        or _("未裝")
+    local installed_label = Update.installedRef()
+    if not installed_label then
+        installed_label = installed ~= ""
+            and (branch .. "@" .. installed:sub(1, 7))
+            or _("未裝")
+    end
 
     local function afterCheck(res)
         local head = res and res.head
