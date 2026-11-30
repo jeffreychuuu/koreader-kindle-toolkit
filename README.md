@@ -178,3 +178,18 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 ## 授權
 
 程式碼以 MIT 授權釋出。`translate.koplugin` 依賴月讀（GPL-3.0）提供的 `workers` 模組與 `opencc.sqlite3` 詞表，使用與再散布時請遵守其授權。
+
+## 更新
+
+- 翻譯設定 ▸ **檢查更新（目前 x.y.z）**：向 GitHub Releases 查最新 tag，較新才提示
+- 更新會逐檔下載插件 Lua、逐檔編譯驗證，再原子替換整個 `translate.koplugin`；失敗會保留舊版
+- 更新完成需**完全重啟 KOReader**，外掛無法安全熱替換
+- `translate.cfg` 在 `koreader/`、書本快取在 `.moon/`，均不會被更新覆蓋
+
+### 發佈新版本
+
+1. 改 `plugins/translate.koplugin/_meta.lua` 的 `version`
+2. commit
+3. `./scripts/release.sh`（推送 `v<version>` tag）
+4. GitHub Actions 會自動建立 release；OTA 只認 release，不認普通 tag
+

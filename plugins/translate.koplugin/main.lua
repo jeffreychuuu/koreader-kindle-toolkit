@@ -663,6 +663,93 @@ function Qimao:cleanDir(dir)
     return n
 end
 
+-- OTA：查 GitHub release，再用逐檔 raw 下載更新插件
+function Qimao:checkUpdates()
+    local Update = require("translate_update")
+    local Jobs = require("translate_jobs")
+    local current = Update.currentVersion() or "?"
+    if not Jobs.networkConnected() then
+        UIManager:show(InfoMessage:new{ text = _("沒有網絡，無法檢查更新。"), timeout = 3 })
+        return
+    end
+    local function info(text)
+        UIManager:show(InfoMessage:new{ text = text, timeout = 5 })
+    end
+    local function confirmInstall(tag)
+        local ConfirmBox = require("ui/widget/confirmbox")
+        UIManager:show(ConfirmBox:new{
+            text = T(_("發現新版本 %1（目前 %2），要更新嗎？更新後需重啟 KOReader。"), tag, current),
+            ok_text = _("更新"),
+            cancel_text = _("取消"),
+            ok_callback = function() self:installUpdate(tag) end,
+        })
+    end
+    local function afterCheck(res)
+        local release = res and res.release
+        if not release then
+            info(T(_("檢查更新失敗：%1"), tostring(res and res.err or "?")))
+            return
+        end
+        if not Update.newer(release.tag, current) then
+            info(T(_("已是最新版本（%1）。"), current))
+            return
+        end
+        confirmInstall(release.tag)
+    end
+    local okJ, Job = pcall(require, "workers.job")
+    if okJ and type(Job) == "table" then
+        Job.run(function()
+            local release, err = Update.latest()
+            return { release = release, err = err }
+        end, {
+            name = "translate.update.check",
+            kind = "heavy",
+            on_done = afterCheck,
+            on_failed = function(err) afterCheck({ err = err }) end,
+        })
+    else
+        local release, err = Update.latest()
+        afterCheck({ release = release, err = err })
+    end
+end
+
+function Qimao:installUpdate(tag)
+    local Update = require("translate_update")
+    UIManager:show(Notification:new{ text = _("正在下載更新…"), timeout = 3 })
+    local function finish(ok, err)
+        if ok then
+            UIManager:show(InfoMessage:new{
+                text = T(_("已更新到 %1，請完全重啟 KOReader。"), tag),
+                timeout = 8,
+            })
+        else
+            UIManager:show(InfoMessage:new{
+                text = T(_("更新失敗：%1"), tostring(err or "?")),
+                timeout = 8,
+            })
+        end
+    end
+    local function run()
+        local files, err = Update.files(tag)
+        if not files then return { err = err } end
+        local ok, ierr = Update.install(tag, files, Update.pluginDir())
+        if not ok then return { err = ierr } end
+        return { ok = true }
+    end
+    local okJ, Job = pcall(require, "workers.job")
+    if okJ and type(Job) == "table" then
+        Job.run(run, {
+            name = "translate.update.install",
+            kind = "heavy",
+            on_done = function(res) finish(res and res.ok, res and res.err) end,
+            on_failed = function(err) finish(nil, err) end,
+        })
+    else
+        local res = run()
+        finish(res.ok, res.err)
+    end
+end
+
 -- 對目前這本書單獨排版（不翻譯）
 function Qimao:cleanBookNow()
     local epub = self:currentEpub()

@@ -173,3 +173,20 @@ More detail: [`SKILL.md`](SKILL.md).
 ## License
 
 MIT for the code. `translate.koplugin` depends on moon/月读 (GPL-3.0) for its `workers` modules and the `opencc.sqlite3` dictionary — respect that license when redistributing.
+
+## Updates
+
+- Translate settings ▸ **Check for updates (current x.y.z)** compares the tag of
+  the latest GitHub release with `version` in `_meta.lua`
+- Files are downloaded one by one, compiled as a syntax check, then the plugin
+  directory is swapped atomically; a failure keeps the old version
+- Restart KOReader after updating; plugins cannot be hot-swapped safely
+- `translate.cfg` and book caches live outside the plugin directory and are kept
+
+### Publishing a release
+
+1. Bump `version` in `plugins/translate.koplugin/_meta.lua`
+2. Commit
+3. Run `./scripts/release.sh` to push the `v<version>` tag
+4. GitHub Actions creates the release; OTA only reads releases, not plain tags
+

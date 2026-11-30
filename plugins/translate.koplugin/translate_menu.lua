@@ -182,6 +182,13 @@ function Menu.build(self, menu_items)
                 end,
             },
         }
+        items[#items + 1] = {
+            text_func = function()
+                local Update = require("translate_update")
+                return T(_("檢查更新（目前 %1）"), Update.currentVersion() or "?")
+            end,
+            callback = function() self:checkUpdates() end,
+        }
         if Trans.targetScript(self:targetLang()) then
             items[#items + 1] = {
                 text = _("標點設定"),
