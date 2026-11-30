@@ -304,7 +304,17 @@ function Menu.build(self, menu_items)
         },
         {
             text = _("進階選項"),
-            callback = function() self:checkDevUpdates(self:readCfg()) end,
+            sub_item_table = {
+                {
+                    text = _("測試更新"),
+                    callback = function() self:checkDevUpdates(self:readCfg()) end,
+                },
+                {
+                    text = _("測試更新會安裝 main 最新 commit；可能有 bug，甚至令插件無法載入。"),
+                    enabled_func = function() return false end,
+                    callback = function() end,
+                },
+            },
         },
 {
             text = _("說明"),

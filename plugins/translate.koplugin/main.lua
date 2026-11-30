@@ -690,38 +690,6 @@ function Qimao:checkUpdates()
             end,
         })
     end
-    local function install(head)
-        self:installUpdate(head.sha, branch .. "@" .. head.short, function()
-            local c = self:readCfg()
-            c.dev_commit = head.sha
-            self:writeCfg(c)
-        end)
-    end
-
-    local function confirmInstall(head)
-        local ConfirmBox = require("ui/widget/confirmbox")
-        UIManager:show(ConfirmBox:new{
-            text = T(_("確定更新到 %1@%2？\n\n開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak。"),
-                branch, head.short),
-            ok_text = _("更新"),
-            cancel_text = _("取消"),
-            ok_callback = function() install(head) end,
-        })
-    end
-
-    local function showMenu(head)
-        local ConfirmBox = require("ui/widget/confirmbox")
-        UIManager:show(ConfirmBox:new{
-            text = T(_("最新測試版：%1@%2\n%3\n\n目前安裝：%4"),
-                branch, head.short,
-                head.message ~= "" and head.message or _("(無 commit 訊息)"),
-                installed_label),
-            ok_text = _("測試更新"),
-            cancel_text = _("取消"),
-            ok_callback = function() confirmInstall(head) end,
-        })
-    end
-
     local function afterCheck(res)
         local head = res and res.head
         if not head then
@@ -734,10 +702,18 @@ function Qimao:checkUpdates()
         end
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-            text = _("進階選項會安裝 main 分支最新 commit。開發版可能有 bug，甚至令插件無法載入。\n\n要繼續嗎？"),
-            ok_text = _("進入"),
+            text = T(_("確定更新到 %1@%2？\n\n%3\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak。"),
+                branch, head.short,
+                head.message ~= "" and head.message or _("(無 commit 訊息)")),
+            ok_text = _("更新"),
             cancel_text = _("取消"),
-            ok_callback = function() showMenu(head) end,
+            ok_callback = function()
+                self:installUpdate(head.sha, branch .. "@" .. head.short, function()
+                    local c = self:readCfg()
+                    c.dev_commit = head.sha
+                    self:writeCfg(c)
+                end)
+            end,
         })
     end
 
