@@ -180,6 +180,8 @@ MIT for the code. `translate.koplugin` depends on moon/月读 (GPL-3.0) for its 
   the latest GitHub release with `version` in `_meta.lua`
 - Files are downloaded one by one, compiled as a syntax check, then the plugin
   directory is swapped atomically; a failure keeps the old version
+- When the GitHub API is rate-limited (403), it falls back to the Atom feed for
+  versions, `files.txt` for the file list and jsDelivr for downloads
 - Restart KOReader after updating; plugins cannot be hot-swapped safely
 - `translate.cfg` and book caches live outside the plugin directory and are kept
 

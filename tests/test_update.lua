@@ -74,6 +74,44 @@ eq(devHead and devHead.sha, "1234567890abcdef", "devHead returns sha")
 eq(devHead and devHead.message, "dev build", "devHead returns message")
 eq(devErr, nil, "devHead has no error")
 
+-- Atom feeds (no API quota)
+local releaseFeed = '<feed><entry><title>v0.4.0</title><link href="https://github.com/x/y/releases/tag/v0.4.0"/></entry></feed>'
+local releaseAtom = U.parseReleaseAtom(releaseFeed)
+eq(releaseAtom and releaseAtom.tag, "v0.4.0", "release atom tag")
+eq(U.parseReleaseAtom("<feed></feed>"), nil, "empty release atom rejected")
+local commitFeed = '<feed><entry><title>dev build</title><id>tag:github.com,2008:Grit::Commit/0123456789abcdef0123456789abcdef01234567</id></entry></feed>'
+local commitAtom = U.parseCommitAtom(commitFeed)
+eq(commitAtom and commitAtom.sha, "0123456789abcdef0123456789abcdef01234567", "commit atom sha")
+eq(commitAtom and commitAtom.message, "dev build", "commit atom message")
+
+-- latest falls back to Atom when the API returns 403
+U.setGet(function(url)
+    if url:find("api.github.com", 1, true) then return nil, "HTTP 403" end
+    if url:find("releases.atom", 1, true) then return releaseFeed end
+end)
+local fbRelease, fbErr = U.latest()
+eq(fbRelease and fbRelease.tag, "v0.4.0", "latest falls back to atom")
+eq(fbErr, nil, "latest fallback has no error")
+
+-- devHead falls back to Atom
+U.setGet(function(url)
+    if url:find("api.github.com", 1, true) then return nil, "HTTP 403" end
+    if url:find("commits/main.atom", 1, true) then return commitFeed end
+end)
+local fbHead = U.devHead("main")
+eq(fbHead and fbHead.short, "0123456", "devHead falls back to atom")
+
+-- manifest
+local manifest = U.parseManifest("main.lua\n_meta.lua\n../evil.lua\n")
+eq(manifest and #manifest, 2, "manifest keeps lua files")
+eq(manifest and manifest[1], "_meta.lua", "manifest sorted")
+U.setGet(function(url)
+    if url:find("files.txt", 1, true) then return "main.lua\ntranslate_update.lua\n" end
+end)
+local mfFiles = U.files("v0.4.0")
+eq(mfFiles and #mfFiles, 2, "files uses manifest")
+eq(mfFiles and mfFiles[2], "translate_update.lua", "manifest order")
+
 -- install: success replaces plugin and removes backup
 local base = os.tmpname()
 os.remove(base)
@@ -86,6 +124,9 @@ write(base .. "/plugin/_meta.lua", "return {version='0.1.0'}")
 
 local files = { "_meta.lua", "main.lua", "translate_update.lua" }
 U.setGet(function(url)
+    if url:find("raw.githubusercontent", 1, true) and url:find("main.lua", 1, true) then
+        return nil, "HTTP 403"
+    end
     if url:find("main.lua", 1, true) then return "return 1" end
     if url:find("_meta.lua", 1, true) then return "return {version='0.4.2'}" end
     return "return 2"

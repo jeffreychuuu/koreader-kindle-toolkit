@@ -1,0 +1,15 @@
+_meta.lua
+main.lua
+translate_cache.lua
+translate_chapter.lua
+translate_config.lua
+translate_convert.lua
+translate_dbg.lua
+translate_edge.lua
+translate_epub.lua
+translate_fsutil.lua
+translate_guard.lua
+translate_html.lua
+translate_jobs.lua
+translate_menu.lua
+translate_update.lua

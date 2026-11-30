@@ -183,6 +183,7 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 
 - 翻譯設定 ▸ **檢查更新（目前 x.y.z）**：向 GitHub Releases 查最新 tag，較新才提示
 - 更新會逐檔下載插件 Lua、逐檔編譯驗證，再原子替換整個 `translate.koplugin`；失敗會保留舊版
+- GitHub API 限流（403）時自動改用 Atom feed 查版本、`files.txt` 取檔案清單、jsDelivr 下載
 - 更新完成需**完全重啟 KOReader**，外掛無法安全熱替換
 - `translate.cfg` 在 `koreader/`、書本快取在 `.moon/`，均不會被更新覆蓋
 

@@ -7,6 +7,16 @@ META="plugins/translate.koplugin/_meta.lua"
 VERSION=$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$META" | head -1)
 [ -n "$VERSION" ] || { echo "找不到 _meta.lua 的 version" >&2; exit 1; }
 
+# OTA 用 files.txt 做檔案清單，發佈前必須同實際 *.lua 一致
+FILES="plugins/translate.koplugin/files.txt"
+(cd plugins/translate.koplugin && ls -1 *.lua | sort) > "$FILES.tmp"
+if ! cmp -s "$FILES.tmp" "$FILES"; then
+    mv "$FILES.tmp" "$FILES"
+    echo "$FILES 已更新，請 commit 後再發佈" >&2
+    exit 1
+fi
+rm -f "$FILES.tmp"
+
 TAG="v$VERSION"
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     echo "tag $TAG 已存在" >&2

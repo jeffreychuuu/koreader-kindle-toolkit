@@ -57,6 +57,7 @@ local U = {}
 U.REPO = "jeffreychuuu/koreader-kindle-toolkit"
 U.PLUGIN = "plugins/translate.koplugin"
 U.API_LATEST = "https://api.github.com/repos/" .. U.REPO .. "/releases/latest"
+U.RELEASES_ATOM = "https://github.com/" .. U.REPO .. "/releases.atom"
 U.TIMEOUT = 30
 U.DEV_BRANCH = "main"
 
@@ -193,19 +194,97 @@ end
 -- 回傳 {tag=..., notes=...}, err
 function U.latest()
     local body, err = U._get(U.API_LATEST)
-    if not body then return nil, err or "network error" end
-    local release = U.parseRelease(body)
-    if not release then return nil, "無法解析 GitHub release" end
-    return release
+    if body then
+        local release = U.parseRelease(body)
+        if release then return release end
+    end
+    -- API 限流（403）→ 用 Atom feed，無配額
+    local feed = U._get(U.RELEASES_ATOM)
+    if feed then
+        local release = U.parseReleaseAtom(feed)
+        if release then return release end
+    end
+    return nil, err or "network error"
 end
 
 -- 回傳 files, err
-function U.files(tag)
-    local body, err = U._get(U.treeUrl(tag))
+function U.files(ref)
+    -- 首選 files.txt：唔用 API，亦唔怕 rate limit
+    local manifest = U._get(U.manifestUrl(ref))
+    if manifest then
+        local files = U.parseManifest(manifest)
+        if files then return files end
+    end
+    -- 舊 release 冇 manifest → 才查 git tree
+    local body, err = U._get(U.treeUrl(ref))
     if not body then return nil, err or "network error" end
     local files = U.parseTree(body)
     if not files then return nil, "release 內找不到插件檔案" end
     return files
+end
+
+-- ── Atom feed（無 API 配額）─────────────────────────────
+
+function U.commitsAtomUrl(branch)
+    return "https://github.com/" .. U.REPO .. "/commits/" .. tostring(branch or U.DEV_BRANCH) .. ".atom"
+end
+
+local function unescapeXml(text)
+    return (text or "")
+        :gsub("&lt;", "<"):gsub("&gt;", ">")
+        :gsub("&quot;", '"'):gsub("&apos;", "'"):gsub("&amp;", "&")
+end
+
+-- releases.atom → 第一個 release tag
+function U.parseReleaseAtom(xml)
+    if type(xml) ~= "string" then return nil end
+    local entry = xml:match("<entry>(.-)</entry>")
+    local tag = entry and entry:match("releases/tag/([^\"<]+)")
+    if not tag or tag == "" then return nil end
+    local title = entry:match("<title>(.-)</title>")
+    return { tag = tag, name = unescapeXml(title), notes = nil }
+end
+
+-- commits/<branch>.atom → 第一個 commit
+function U.parseCommitAtom(xml)
+    if type(xml) ~= "string" then return nil end
+    local entry = xml:match("<entry>(.-)</entry>") or xml
+    local sha = entry:match("ommit/([0-9a-f]+)") or entry:match("([0-9a-f]{40})")
+    if not sha or #sha < 7 then return nil end
+    local title = unescapeXml(entry:match("<title>(.-)</title>") or "")
+        :gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s*\n%s*", " ")
+    return {
+        sha = sha,
+        short = sha:sub(1, 7),
+        message = title,
+    }
+end
+
+-- manifest：release 內 plugins/translate.koplugin/files.txt
+function U.manifestUrl(ref)
+    return "https://raw.githubusercontent.com/" .. U.REPO .. "/" .. tostring(ref)
+        .. "/" .. U.PLUGIN .. "/files.txt"
+end
+
+-- jsDelivr 鏡像（raw 被 403／限流時後備）
+function U.cdnUrl(ref, name)
+    return "https://cdn.jsdelivr.net/gh/" .. U.REPO .. "@" .. tostring(ref)
+        .. "/" .. U.PLUGIN .. "/" .. tostring(name)
+end
+
+function U.parseManifest(text)
+    if type(text) ~= "string" then return nil end
+    local seen, out = {}, {}
+    for line in text:gmatch("[^\r\n]+") do
+        local name = line:gsub("^%s+", ""):gsub("%s+$", "")
+        if name:match("^[%w_%-%.]+%.lua$") and name:sub(1, 1) ~= "." and not seen[name] then
+            seen[name] = true
+            out[#out + 1] = name
+        end
+    end
+    table.sort(out)
+    if #out == 0 then return nil end
+    return out
 end
 
 -- 開發版：分支最新 commit（唔需要 release / bump version）
@@ -229,11 +308,18 @@ end
 
 -- 回傳 {sha, short, message}, err
 function U.devHead(branch)
+    branch = branch or U.DEV_BRANCH
     local body, err = U._get(U.commitUrl(branch))
-    if not body then return nil, err or "network error" end
-    local head = U.parseCommit(body)
-    if not head then return nil, "無法解析 commit" end
-    return head
+    if body then
+        local head = U.parseCommit(body)
+        if head then return head end
+    end
+    local feed = U._get(U.commitsAtomUrl(branch))
+    if feed then
+        local head = U.parseCommitAtom(feed)
+        if head then return head end
+    end
+    return nil, err or "network error"
 end
 
 -- ── install ─────────────────────────────────────────────
@@ -288,6 +374,10 @@ function U.install(tag, files, plugin_dir)
             return nil, "不安全的檔名：" .. tostring(name)
         end
         local body, err = U._get(U.rawUrl(tag, name))
+        if not body then
+            -- raw.githubusercontent 被限流時改用 jsDelivr
+            body, err = U._get(U.cdnUrl(tag, name))
+        end
         if not body then
             removeDir(temp)
             return nil, name .. "：" .. tostring(err)
