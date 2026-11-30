@@ -810,11 +810,20 @@ function Qimao:convertEpubBlocking(path, cfg, progress)
         if file and lfs.attributes(file, "mode") == "file" then
             local val = readNum(stamp_file)
             logger.info("translate: cache check", tostring(mode), tostring(stamp), tostring(val), file)
-            if val == stamp and copyFile(file, path) then
-                logger.info("translate: cache hit", file)
-                writeNum(P.ctmode, stamp)
-                self:setAppliedLang("epub", path, target)
-                return 0, ""
+            if val == stamp then
+                -- 還原後再譯同一個語言會走 cache hit；覆蓋前要先保住原文，
+                -- 否則之後再按「還原本書原文」就冇 .orig 可用。
+                if tonumber(cfg.keep_orig) == 1
+                    and lfs.attributes(orig, "mode") ~= "file"
+                    and self:appliedLang("epub", path) == "" then
+                    if not copyFile(path, orig) then return nil, "" end
+                end
+                if copyFile(file, path) then
+                    logger.info("translate: cache hit", file)
+                    writeNum(P.ctmode, stamp)
+                    self:setAppliedLang("epub", path, target)
+                    return 0, ""
+                end
             end
         end
     end
