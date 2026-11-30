@@ -274,12 +274,6 @@ function Menu.build(self, menu_items)
                 end,
             },
         }
-        -- LLM 設定只喺選用 LLM 引擎時出現
-        if (self:readCfg().engine or "edge") ~= "llm" then
-            for i = #items, 1, -1 do
-                if items[i].text == _("LLM 設定") then table.remove(items, i) end
-            end
-        end
         if Trans.targetScript(self:targetLang()) then
             items[#items + 1] = {
                 text = _("標點設定"),
