@@ -42,7 +42,6 @@ local LABELS = { [0] = _("原文"), [1] = _("簡轉繁"), [2] = _("繁轉簡") }
 -- 每次開書 KOReader 都會建立新的 plugin 實例，但背景監看只可以有一份，
 -- 所以以下狀態全部放在模組層級共用。
 local CURRENT              -- 目前 reader 使用的實例
-local WATCHER_STARTED = false
 local SKIP_AUTO = {}       -- 改過語言、等重開書才自動轉換
 
 -- 同一個檔案可能有相對與絕對兩種寫法，統一成 realpath 作 key
@@ -147,6 +146,15 @@ end
 function Qimao:autoPrepare(file)
     local cfg = self:readCfg()
     dbg("autoPrepare file=%s auto=%s", tostring(file), tostring(cfg.auto))
+    -- 自動翻譯只在「開書／切章」這兩個事件觸發；
+    -- 換了文件就代表是新的閱讀事件，先前按過的「取消」不再生效。
+    if type(file) == "string" then
+        local doc_key = pathKey(file)
+        if self._last_doc_key ~= doc_key then
+            self._last_doc_key = doc_key
+            Jobs.clearDeclined()
+        end
+    end
     if type(file) == "string" then SKIP_AUTO[pathKey(file)] = nil end
     if tonumber(cfg.auto) ~= 1 then return end
     if type(file) ~= "string" then return end
@@ -1404,99 +1412,6 @@ function Qimao:dirNeedsWork(dir, cfg)
     return work
 end
 
-function Qimao:autoConvertDir(dir, cfg, idx)
-    if type(dir) ~= "string" then return 0 end
-    local target = self:targetLang(cfg)
-    dbg("autoConvertDir target=%s dir=%s idx=%s", tostring(target), tostring(dir), tostring(idx))
-    if target == "" then return 0 end
-    if idx then
-        if not self:chapterNeedsWork(dir, idx, cfg) then
-            dbg("autoConvertDir: current chapter already done")
-            return 0
-        end
-    elseif not self:dirNeedsWork(dir, cfg) then
-        dbg("autoConvertDir: no work")
-        return 0
-    end
-    -- 不要抽樣單一章節就判定全書完成：新下載的章節可能仍是原文，
-    -- 逐檔是否已處理交由 convertDirBlocking 依 mtime 判斷。
-    -- 不論離線或 Edge，一律經背景工作執行，並顯示進度視窗
-    local key = pathKey(dir)
-    if Jobs.isDeclined(key) then
-        dbg("auto paused by user cancel: %s", key)
-        return 0
-    end
-    dbg("autoConvertDir: scheduling start for %s", key)
-    if Jobs.isStarting(key) then return 0 end
-    Jobs.markStarting(key)
-    UIManager:scheduleIn(2, function()
-        Jobs.clearStarting(key)
-        local plugin = CURRENT
-        if plugin then plugin:startJob("dir", key, cfg, idx) end
-    end)
-    return 0
-end
-
--- 背景監看：不論章節書或本地 EPUB，只要開啟的書不是目標語言就自動轉換
-function Qimao:startAutoWatch()
-    if WATCHER_STARTED then return end
-    WATCHER_STARTED = true
-    local function tick()
-        local ok, err = pcall(function()
-            local plugin = CURRENT
-            if not plugin or not plugin.ui then return end
-            local cfg = plugin:readCfg()
-            if tonumber(cfg.auto) ~= 1 then return end
-            local reader = require("apps/reader/readerui").instance
-            local f = reader and reader.document and reader.document.file
-            if type(f) ~= "string" then return end
-            local key = pathKey(f)
-            if Jobs.isBusy(key) then
-                if readNum(plugin:epubPaths(f).ctmode) == plugin:stampOf(cfg) then
-                    Jobs.clearBusy(key)
-                else
-                    return
-                end
-            end
-
-            if SKIP_AUTO[pathKey(f)] then
-                dbg("watcher skipped: language just changed, reopen the book")
-                return
-            end
-            local epub_path = f
-            if not epub_path:lower():match("%.epub$") then
-                local okS, Session = pcall(require, "reader.session")
-                local sess = okS and Session.current()
-                local bp = sess and sess.identity and sess.identity.book and sess.identity.book.path
-                if type(bp) == "string" then epub_path = bp end
-            end
-            if epub_path:lower():match("%.epub$") and not epub_path:find("/.moon/", 1, true) then
-                plugin:autoPrepareEpub(epub_path, cfg)
-                return
-            end
-
-            local cdir, cidx = plugin:currentChapterDir()
-            if cdir then
-                local target = cidx and (cdir .. "/" .. cidx .. ".html") or nil
-                local before = target and lfs.attributes(target, "modification") or nil
-                local n = plugin:autoConvertDir(cdir, cfg, cidx)
-                local after = target and lfs.attributes(target, "modification") or nil
-                if n and n > 0 and before ~= after then
-                    plugin:reloadCurrent()
-                end
-            elseif f:find("/.moon/cache/", 1, true) and f:match("%d+%.html$") then
-                plugin:autoPrepare(f)
-            end
-        end)
-        if not ok then dbg("watcher error: %s", tostring(err)) end
-        UIManager:scheduleIn(3, tick)
-    end
-    UIManager:scheduleIn(3, tick)
-end
-
-function Qimao:onReaderReady()
-    pcall(self.startAutoWatch, self)
-end
 
 function Qimao:installHooks()
     local ok, ReaderUI = pcall(require, "apps/reader/readerui")
@@ -1526,7 +1441,6 @@ function Qimao:init()
     if not okp or not hooked then
         logger.warn("translate: panel hook skipped", hooked)
     end
-    pcall(self.startAutoWatch, self)
     local ok, installed = pcall(self.installHooks, self)
     if not ok or not installed then
         logger.warn("translate: hooks not installed", installed)
