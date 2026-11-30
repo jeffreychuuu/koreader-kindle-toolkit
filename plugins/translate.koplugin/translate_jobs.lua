@@ -23,6 +23,8 @@ local BUSY = {}         -- key -> task key
 local BUSY_SINCE = {}   -- key -> os.time()
 local STARTING = {}     -- key -> true（延後啟動中）
 local LAST_ZERO = {}    -- key -> os.time()（上次跑完但沒有實際工作）
+local DECLINED = {}     -- key -> os.time()（用戶按過取消，暫停自動翻譯）
+local DECLINED_SECONDS = 1800
 
 function Jobs.isStarting(key)
     return STARTING[key] == true
@@ -39,6 +41,27 @@ end
 function Jobs.clearBusy(key)
     BUSY[key] = nil
     BUSY_SINCE[key] = nil
+end
+
+-- 用戶按「取消」後，一段時間內不再自動彈窗（手動翻譯不受限）
+function Jobs.markDeclined(key)
+    DECLINED[key] = os.time()
+end
+
+function Jobs.isDeclined(key)
+    local at = DECLINED[key]
+    if not at then return false end
+    if (os.time() - at) >= DECLINED_SECONDS then
+        DECLINED[key] = nil
+        return false
+    end
+    return true
+end
+
+function Jobs.clearDeclined(key)
+    if key then DECLINED[key] = nil else
+        for k in pairs(DECLINED) do DECLINED[k] = nil end
+    end
 end
 
 function Jobs.reset()
@@ -220,6 +243,13 @@ function Jobs.run(ctx, kind, path, cfg, quiet, only)
         if task then
             BUSY[busy_key] = spec.key
             BUSY_SINCE[busy_key] = os.time()
+            -- 記住「用戶取消」，否則下一個 tick 又會彈同一個視窗
+            local cancel_task = task.cancel
+            task.cancel = function()
+                Jobs.markDeclined(busy_key)
+                Dbg.write("user cancelled, pausing auto-translate: %s", busy_key)
+                return cancel_task()
+            end
             okStart, errStart = pcall(Dialog.follow, task)
             if task.done then
                 Dbg.write("task finished before dialog: ok=%s err=%s", tostring(task.ok), tostring(task.err))

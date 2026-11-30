@@ -171,6 +171,10 @@ function Qimao:autoPrepare(file)
     if not self:chapterNeedsWork(dir, idx, cfg) then return end
 
     local key = pathKey(dir)
+    if Jobs.isDeclined(key) then
+        dbg("auto paused by user cancel: %s", key)
+        return
+    end
     if Jobs.isStarting(key) then return end
     Jobs.markStarting(key)
     UIManager:scheduleIn(2, function()
@@ -208,6 +212,10 @@ function Qimao:autoPrepareEpub(file, cfg)
     if sample and self:textMatchesTarget(sample, tonumber(cfg.s2t) or 0) then
         writeNum(P.ctmode, stamp)
         logger.info("translate: epub already target script, skip", file)
+        return
+    end
+    if Jobs.isDeclined(pathKey(file)) then
+        dbg("auto paused by user cancel: %s", tostring(file))
         return
     end
     logger.info("translate: auto epub", file)
@@ -1414,6 +1422,10 @@ function Qimao:autoConvertDir(dir, cfg, idx)
     -- 逐檔是否已處理交由 convertDirBlocking 依 mtime 判斷。
     -- 不論離線或 Edge，一律經背景工作執行，並顯示進度視窗
     local key = pathKey(dir)
+    if Jobs.isDeclined(key) then
+        dbg("auto paused by user cancel: %s", key)
+        return 0
+    end
     dbg("autoConvertDir: scheduling start for %s", key)
     if Jobs.isStarting(key) then return 0 end
     Jobs.markStarting(key)
