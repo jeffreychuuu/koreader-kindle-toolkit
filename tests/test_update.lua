@@ -77,7 +77,7 @@ eq(okInstall, true, "install succeeds")
 ok(errInstall == nil, "install has no error")
 ok(io.open(base .. "/plugin/main.lua", "r") ~= nil, "main.lua installed")
 ok(io.open(base .. "/plugin/old.lua", "r") == nil, "old file removed")
-ok(io.open(base .. "/plugin.bak", "r") == nil, "backup removed")
+ok(io.open(base .. "/plugin.bak/old.lua", "r") ~= nil, "backup kept for rollback")
 
 -- install: invalid lua aborts and keeps the old plugin
 write(base .. "/plugin/keep.lua", "return 'keep'")

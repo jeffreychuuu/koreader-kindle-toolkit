@@ -81,7 +81,15 @@ end
 function U.pluginDir()
     local source = debug.getinfo(1, "S").source or ""
     source = source:gsub("^@", "")
-    return source:match("^(.*)/[^/]+$")
+    local dir = source:match("^(.*)/[^/]+$")
+    -- KOReader 有時用相對路徑載入插件；換目錄前一定要變成絕對路徑
+    if dir and dir:sub(1, 1) ~= "/" then
+        local ok, cwd = pcall(function() return lfs.currentdir() end)
+        if ok and type(cwd) == "string" then
+            dir = cwd .. "/" .. dir
+        end
+    end
+    return dir
 end
 
 function U.currentVersion()
@@ -267,17 +275,33 @@ function U.install(tag, files, plugin_dir)
         end
     end
 
-    removeDir(backup)
-    if not pcall(os.rename, plugin_dir, backup) then
-        removeDir(temp)
-        return nil, "無法備份舊版"
+    -- os.rename 失敗時回傳 nil, err（唔會 throw），一定要檢查回傳值
+    local function rename(from, to)
+        local ok, err = os.rename(from, to)
+        if ok then return true end
+        return nil, tostring(err or "rename failed")
     end
-    if not pcall(os.rename, temp, plugin_dir) then
-        pcall(os.rename, backup, plugin_dir)
-        removeDir(temp)
-        return nil, "無法換入新版"
-    end
+
     removeDir(backup)
+    local ok_backup, backup_err = rename(plugin_dir, backup)
+    if not ok_backup then
+        removeDir(temp)
+        return nil, "無法備份舊版：" .. backup_err
+    end
+    local ok_swap, swap_err = rename(temp, plugin_dir)
+    if not ok_swap then
+        rename(backup, plugin_dir)
+        removeDir(temp)
+        return nil, "無法換入新版：" .. swap_err
+    end
+    -- 新目錄最起碼要有 main.lua；否則即刻還原
+    if lfs.attributes(plugin_dir .. "/main.lua", "mode") ~= "file" then
+        removeDir(plugin_dir)
+        rename(backup, plugin_dir)
+        return nil, "新版檔案不完整，已還原舊版"
+    end
+    -- 保留 .bak：新版「編譯得過」唔代表載入得過；
+    -- 下次更新會先刪舊 .bak，再建立新備份。
     return true
 end
 
