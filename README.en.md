@@ -187,7 +187,7 @@ MIT for the code. `translate.koplugin` depends on moon/月读 (GPL-3.0) for its 
 
 ### Test updates (development builds)
 
-- Translate ▸ **Advanced ▸ Test update (Dev main@…)**
+- Translate ▸ **Advanced**: tapping it shows a warning first, then installs the latest `main` commit
 - Installs directly from the latest commit on `main`; no release needed
 - A warning is shown first: development builds can contain bugs or even stop
   the plugin from loading; the previous copy is kept as `translate.koplugin.bak`

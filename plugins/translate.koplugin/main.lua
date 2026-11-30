@@ -713,58 +713,60 @@ function Qimao:checkUpdates()
     end
 end
 
--- 開發模式：比對 main 分支最新 commit SHA
+-- 測試更新：一撳就警告，確認後才查 main 最新 commit 並安裝
 function Qimao:checkDevUpdates(cfg)
     local Update = require("translate_update")
     local Jobs = require("translate_jobs")
-    if not Jobs.networkConnected() then
-        UIManager:show(InfoMessage:new{ text = _("沒有網絡，無法檢查更新。"), timeout = 3 })
-        return
-    end
-    local function info(text)
-        UIManager:show(InfoMessage:new{ text = text, timeout = 5 })
-    end
     local branch = Update.DEV_BRANCH
-    local function afterCheck(res)
-        local head = res and res.head
-        if not head then
-            info(T(_("檢查更新失敗：%1"), tostring(res and res.err or "?")))
+
+    local function run()
+        local function info(text)
+            UIManager:show(InfoMessage:new{ text = text, timeout = 5 })
+        end
+        if not Jobs.networkConnected() then
+            info(_("沒有網絡，無法檢查更新。"))
             return
         end
-        if tostring(cfg.dev_commit or "") == head.sha then
-            info(T(_("已是最新開發版（%1@%2）。"), branch, head.short))
-            return
+        local function afterCheck(res)
+            local head = res and res.head
+            if not head then
+                info(T(_("檢查更新失敗：%1"), tostring(res and res.err or "?")))
+                return
+            end
+            if tostring(cfg.dev_commit or "") == head.sha then
+                info(T(_("已是最新測試版（%1@%2）。"), branch, head.short))
+                return
+            end
+            self:installUpdate(head.sha, branch .. "@" .. head.short, function()
+                local c = self:readCfg()
+                c.dev_commit = head.sha
+                self:writeCfg(c)
+            end)
         end
-        local ConfirmBox = require("ui/widget/confirmbox")
-        UIManager:show(ConfirmBox:new{
-            text = T(_("測試更新會安裝 %1@%2。\n\n%3\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak；若載入失敗，可用檔案管理員改名還原。\n\n確定要更新嗎？"),
-                branch, head.short, head.message ~= "" and head.message or _("(無 commit 訊息)")),
-            ok_text = _("仍然更新"),
-            cancel_text = _("取消"),
-            ok_callback = function()
-                self:installUpdate(head.sha, branch .. "@" .. head.short, function()
-                    local c = self:readCfg()
-                    c.dev_commit = head.sha
-                    self:writeCfg(c)
-                end)
-            end,
-        })
-    end
-    local okJ, Job = pcall(require, "workers.job")
-    if okJ and type(Job) == "table" then
-        Job.run(function()
+        local okJ, Job = pcall(require, "workers.job")
+        if okJ and type(Job) == "table" then
+            Job.run(function()
+                local head, err = Update.devHead(branch)
+                return { head = head, err = err }
+            end, {
+                name = "translate.update.devcheck",
+                kind = "heavy",
+                on_done = afterCheck,
+                on_failed = function(err) afterCheck({ err = err }) end,
+            })
+        else
             local head, err = Update.devHead(branch)
-            return { head = head, err = err }
-        end, {
-            name = "translate.update.devcheck",
-            kind = "heavy",
-            on_done = afterCheck,
-            on_failed = function(err) afterCheck({ err = err }) end,
-        })
-    else
-        local head, err = Update.devHead(branch)
-        afterCheck({ head = head, err = err })
+            afterCheck({ head = head, err = err })
+        end
     end
+
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = _("進階選項：測試更新會安裝 main 分支最新 commit。\n\n注意：開發版可能有 bug，甚至令插件無法載入。\n更新會保留上一版為 translate.koplugin.bak；若載入失敗，可用檔案管理員改名還原。\n\n要繼續嗎？"),
+        ok_text = _("繼續"),
+        cancel_text = _("取消"),
+        ok_callback = run,
+    })
 end
 
 -- ref 可以係 release tag（v0.3.4）或者 commit SHA（開發版）

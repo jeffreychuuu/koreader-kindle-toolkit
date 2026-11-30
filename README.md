@@ -189,7 +189,7 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 
 ### 測試更新（開發版）
 
-- 翻譯 ▸ **進階選項 ▸ 測試更新（Dev main@…）**
+- 翻譯 ▸ **進階選項**：一撳即彈警告，確認後才安裝 `main` 最新 commit
 - 直接由 `main` 分支最新 commit 安裝，不需開 release
 - 按下會先彈警告：開發版可能有 bug，甚至令插件無法載入；更新會保留上一版為 `translate.koplugin.bak`
 - 正式「檢查更新」完全不受影響
