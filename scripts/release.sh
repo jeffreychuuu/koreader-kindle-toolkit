@@ -15,4 +15,4 @@ fi
 
 git tag -a "$TAG" -m "translate $TAG"
 git push origin "$TAG"
-echo "已推送 $TAG；GitHub Actions 會建立 release。"
+echo "已推送 ${TAG}；GitHub Actions 會建立 release。"
