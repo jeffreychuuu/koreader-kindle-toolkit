@@ -804,9 +804,21 @@ function Qimao:installUpdate(ref, label, after)
         if ok then
             if after then pcall(after) end
             pcall(function() Update.writeInstalledRef(label) end)
-            -- 唔設 timeout：要 user 自己撳一下先會消失
-            UIManager:show(InfoMessage:new{
-                text = T(_("已更新到 %1。\n\n請完全退出並重啟 KOReader，新版本才會生效。"), label),
+            -- 由 user 決定即刻重啟定稍後；兩個選項都唔會自動消失
+            local ConfirmBox = require("ui/widget/confirmbox")
+            UIManager:show(ConfirmBox:new{
+                text = T(_("已更新到 %1。\n\n要立即重啟 KOReader 嗎？"), label),
+                ok_text = _("立即重啟"),
+                cancel_text = _("稍後"),
+                ok_callback = function()
+                    if type(UIManager.askForRestart) == "function" then
+                        UIManager:askForRestart(_("正在重啟 KOReader…"))
+                    else
+                        UIManager:show(InfoMessage:new{
+                            text = _("請完全退出並重啟 KOReader，新版本才會生效。"),
+                        })
+                    end
+                end,
             })
         else
             UIManager:show(InfoMessage:new{
