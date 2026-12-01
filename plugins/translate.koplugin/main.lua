@@ -811,8 +811,10 @@ function Qimao:installUpdate(ref, label, after)
                 ok_text = _("立即重啟"),
                 cancel_text = _("稍後"),
                 ok_callback = function()
-                    if type(UIManager.askForRestart) == "function" then
-                        UIManager:askForRestart(_("正在重啟 KOReader…"))
+                    -- restartKOReader() 直接 quit(85)；askForRestart() 會再彈
+                    -- KOReader 自己的「稍後／重新啟動」確認框
+                    if type(UIManager.restartKOReader) == "function" then
+                        UIManager:restartKOReader()
                     else
                         UIManager:show(InfoMessage:new{
                             text = _("請完全退出並重啟 KOReader，新版本才會生效。"),
