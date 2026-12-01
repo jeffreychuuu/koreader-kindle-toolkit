@@ -3,6 +3,18 @@
 # The release workflow then creates the GitHub release that OTA updates read.
 set -eu
 
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+if [ "$BRANCH" != "main" ]; then
+    echo "請先 merge dev 去 main，再喺 main 上 release（目前：$BRANCH）" >&2
+    exit 1
+fi
+git fetch origin dev >/dev/null 2>&1 || true
+if git rev-parse -q --verify refs/remotes/origin/dev >/dev/null &&
+   ! git merge-base --is-ancestor origin/dev HEAD; then
+    echo "dev 有未 merge 嘅 commit，請先 merge 去 main" >&2
+    exit 1
+fi
+
 META="plugins/translate.koplugin/_meta.lua"
 VERSION=$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$META" | head -1)
 [ -n "$VERSION" ] || { echo "找不到 _meta.lua 的 version" >&2; exit 1; }

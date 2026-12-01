@@ -181,7 +181,7 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 
 ## 更新
 
-- 翻譯設定 ▸ **檢查更新（目前 x.y.z）**：向 GitHub Releases 查最新 tag，較新才提示
+- 翻譯 ▸ **檢查更新（<已安裝 build>）**：向 GitHub Releases 查最新 tag，較新才提示
 - 更新會逐檔下載插件 Lua、逐檔編譯驗證，再原子替換整個 `translate.koplugin`；失敗會保留舊版
 - GitHub API 限流（403）時自動改用 Atom feed 查版本、`files.txt` 取檔案清單、jsDelivr 下載
 - 更新完成需**完全重啟 KOReader**，外掛無法安全熱替換
@@ -190,16 +190,30 @@ if source == nil or source.type == "chapter" or ui.rolling == nil then return fa
 ### 測試更新（開發版）
 
 - 翻譯 ▸ **進階選項**：每次進入都先彈警告；確認後開進階設定頁，內有「測試更新」
-- 「測試更新」會查 `main` 最新 commit，alert 顯示目標 `main@…`、目前安裝同 commit 訊息，再確認才更新
-- 項目顯示「檢查更新（main@abc1234）」或「檢查更新（v0.3.16）」：直接顯示**已安裝 build 的 commit/tag**，唔顯示 plugin version number
-- 直接由 `main` 分支最新 commit 安裝，不需開 release
+- 「測試更新」會查 **`dev`** 分支最新 commit，alert 顯示目標 `dev@…`、目前安裝同 commit 訊息，再確認才更新
+- 項目顯示「檢查更新（dev@abc1234）」或「檢查更新（v0.3.19）」：直接顯示**已安裝 build 的 commit/tag**，唔顯示 plugin version number
+- 直接由 `dev` 分支最新 commit 安裝，不需開 release
 - 按下會先彈警告：開發版可能有 bug，甚至令插件無法載入；更新會保留上一版為 `translate.koplugin.bak`
 - 正式「檢查更新」完全不受影響
 
+### 分支流程
+
+- `dev`：日常所有改動，直接 push；機上「測試更新」追 `dev`
+- `main`：只在你講「merge to main」時合併，本身唔會自動變
+- **merge ≠ release**：合併到 `main` 後仍可繼續測試；只有講「release」才出正式版
+
+```sh
+# merge dev 到 main（不出 release）
+./scripts/merge_dev.sh
+
+# 出正式版（必須在 main，且 dev 已合併）
+./scripts/release.sh
+```
+
 ### 發佈新版本
 
-1. 改 `plugins/translate.koplugin/_meta.lua` 的 `version`
-2. commit
-3. `./scripts/release.sh`（推送 `v<version>` tag）
-4. GitHub Actions 會自動建立 release；OTA 只認 release，不認普通 tag
+1. 確認已 `merge dev` 到 `main`
+2. 改 `plugins/translate.koplugin/_meta.lua` 的 `version`，commit
+3. `./scripts/release.sh`（會檢查分支同 dev 已合併）
+4. GitHub Actions 自動建立 release；OTA 只認 release，不認普通 tag
 

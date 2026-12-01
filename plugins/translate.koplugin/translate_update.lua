@@ -59,7 +59,7 @@ U.PLUGIN = "plugins/translate.koplugin"
 U.API_LATEST = "https://api.github.com/repos/" .. U.REPO .. "/releases/latest"
 U.RELEASES_ATOM = "https://github.com/" .. U.REPO .. "/releases.atom"
 U.TIMEOUT = 30
-U.DEV_BRANCH = "main"
+U.DEV_BRANCH = "dev"
 
 -- ── version ─────────────────────────────────────────────
 

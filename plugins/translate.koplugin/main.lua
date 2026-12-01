@@ -701,7 +701,7 @@ function Qimao:checkUpdates()
         end
         local installed_version = Update.currentVersion() or "?"
         local ref = Update.installedRef() or ""
-        local dev_build = ref:match("^main@") ~= nil
+        local dev_build = ref:match("^" .. Update.DEV_BRANCH .. "@") ~= nil
             or tostring(self:readCfg().dev_commit or "") ~= ""
         -- Dev build 的版本號可能高過正式 release，但仍然應該可以切換回正式版
         if not dev_build and not Update.newer(release.tag, installed_version) then

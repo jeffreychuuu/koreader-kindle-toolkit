@@ -56,6 +56,7 @@ eq(U.treeUrl("v0.4.2"),
     "tree url")
 
 -- dev channel (commit SHA)
+eq(U.DEV_BRANCH, "dev", "dev channel tracks the dev branch")
 eq(U.commitUrl("main"),
     "https://api.github.com/repos/" .. U.REPO .. "/commits/main",
     "commit url")

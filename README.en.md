@@ -188,17 +188,28 @@ MIT for the code. `translate.koplugin` depends on moon/月读 (GPL-3.0) for its 
 ### Test updates (development builds)
 
 - Translate ▸ **Advanced options**: every entry shows a warning first; after confirmation an advanced page opens with “Test update”
-- “Test update” looks up the latest `main` commit and shows the target `main@…`, current install and commit message; only confirmation downloads it
-- The row reads “Check for updates (main@abc1234)” or “(v0.3.16)”, showing the **installed build commit/tag**, not the plugin version number
-- Installs directly from the latest commit on `main`; no release needed
+- “Test update” looks up the latest **`dev`** commit and shows the target `dev@…`, current install and commit message; only confirmation downloads it
+- The row reads “Check for updates (dev@abc1234)” or “(v0.3.19)”, showing the **installed build commit/tag**, not the plugin version number
+- Installs directly from the latest commit on `dev`; no release needed
 - A warning is shown first: development builds can contain bugs or even stop
   the plugin from loading; the previous copy is kept as `translate.koplugin.bak`
 - The stable “Check for updates” item is unaffected
 
+### Branch workflow
+
+- `dev`: all day-to-day work, push directly; Test update follows `dev`
+- `main`: only updated when you say “merge to main”
+- **Merging is not releasing**: main can stay unreleased; only “release” tags it
+
+```sh
+./scripts/merge_dev.sh   # dev -> main, no release
+./scripts/release.sh     # release (must be on main, dev merged)
+```
+
 ### Publishing a release
 
-1. Bump `version` in `plugins/translate.koplugin/_meta.lua`
-2. Commit
-3. Run `./scripts/release.sh` to push the `v<version>` tag
+1. Merge `dev` into `main` first
+2. Bump `version` in `plugins/translate.koplugin/_meta.lua` and commit
+3. Run `./scripts/release.sh` (validates branch and merge state)
 4. GitHub Actions creates the release; OTA only reads releases, not plain tags
 
