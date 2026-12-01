@@ -209,6 +209,41 @@ function Menu.build(self, menu_items)
         return items
     end
 
+    -- 每次進入進階設定都先警告，確認後才開頁；頁內只有測試更新
+    local function openAdvanced(self_)
+        local ConfirmBox = require("ui/widget/confirmbox")
+        UIManager:show(ConfirmBox:new{
+            text = _("進階設定包含測試更新。開發版可能有 bug，甚至令插件無法載入。\n\n要繼續嗎？"),
+            ok_text = _("繼續"),
+            cancel_text = _("取消"),
+            ok_callback = function()
+                local ButtonDialog = require("ui/widget/buttondialog")
+                local dialog
+                dialog = ButtonDialog:new{
+                    title = _("進階設定"),
+                    buttons = {
+                        {
+                            {
+                                text = _("測試更新"),
+                                callback = function()
+                                    UIManager:close(dialog)
+                                    self_:checkDevUpdates(self_:readCfg())
+                                end,
+                            },
+                        },
+                        {
+                            {
+                                text = _("取消"),
+                                callback = function() UIManager:close(dialog) end,
+                            },
+                        },
+                    },
+                }
+                UIManager:show(dialog)
+            end,
+        })
+    end
+
     local base_items = {
         convert_item,
         restore_item,
@@ -311,17 +346,7 @@ function Menu.build(self, menu_items)
         },
         {
             text = _("進階選項"),
-            sub_item_table = {
-                {
-                    text = _("測試更新"),
-                    callback = function() self:checkDevUpdates(self:readCfg()) end,
-                },
-                {
-                    text = _("測試更新會安裝 main 最新 commit；可能有 bug，甚至令插件無法載入。"),
-                    enabled_func = function() return false end,
-                    callback = function() end,
-                },
-            },
+            callback = function() openAdvanced(self) end,
         },
 {
             text = _("說明"),
