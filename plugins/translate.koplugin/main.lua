@@ -804,9 +804,9 @@ function Qimao:installUpdate(ref, label, after)
         if ok then
             if after then pcall(after) end
             pcall(function() Update.writeInstalledRef(label) end)
+            -- 唔設 timeout：要 user 自己撳一下先會消失
             UIManager:show(InfoMessage:new{
-                text = T(_("已更新到 %1，請完全重啟 KOReader。"), label),
-                timeout = 8,
+                text = T(_("已更新到 %1。\n\n請完全退出並重啟 KOReader，新版本才會生效。"), label),
             })
         else
             UIManager:show(InfoMessage:new{
